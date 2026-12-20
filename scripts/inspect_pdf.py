@@ -158,6 +158,56 @@ def inspect_cross_platform(pdf_path: Path, out_dir: Path, page_arg: str, scale: 
         )
 
 
+def build_contact_sheets(
+    out_dir: Path,
+    pages: List[int] | None = None,
+    cols: int = 4,
+    thumb_width: int = 420,
+    max_per_sheet: int = 12,
+) -> List[Path]:
+    from PIL import Image, ImageDraw
+
+    if pages:
+        pngs = [out_dir / f"p{p:02d}.png" for p in pages if (out_dir / f"p{p:02d}.png").exists()]
+    else:
+        pngs = sorted(out_dir.glob("p[0-9][0-9]*.png"))
+    if not pngs:
+        return []
+
+    sheets: List[Path] = []
+    pad = 16
+    header = 24
+    for chunk_idx in range(0, len(pngs), max_per_sheet):
+        chunk = pngs[chunk_idx : chunk_idx + max_per_sheet]
+        with Image.open(chunk[0]) as sample:
+            thumb_h = max(1, int(thumb_width * sample.height / sample.width))
+        actual_cols = min(cols, len(chunk))
+        rows = (len(chunk) + actual_cols - 1) // actual_cols
+        width = actual_cols * thumb_width + (actual_cols + 1) * pad
+        height = rows * (thumb_h + header) + (rows + 1) * pad
+        canvas = Image.new("RGB", (width, height), (235, 238, 242))
+        draw = ImageDraw.Draw(canvas)
+        for idx, p in enumerate(chunk):
+            r, c = divmod(idx, actual_cols)
+            x = pad + c * (thumb_width + pad)
+            y = pad + r * (thumb_h + header + pad)
+            with Image.open(p) as raw:
+                im = raw.convert("RGB").resize((thumb_width, thumb_h), Image.Resampling.LANCZOS)
+            canvas.paste(im, (x, y + header))
+            draw.rectangle(
+                [x - 1, y + header - 1, x + thumb_width, y + header + thumb_h],
+                outline=(180, 185, 195),
+                width=1,
+            )
+            draw.text((x + 4, y + 4), p.stem, fill=(30, 35, 45))
+        sheet_num = chunk_idx // max_per_sheet + 1
+        out_path = out_dir / f"sheet_{sheet_num:02d}.jpg"
+        canvas.save(out_path, format="JPEG", quality=82, optimize=True)
+        print(f"Contact sheet: {out_path} ({width}x{height}, {out_path.stat().st_size // 1024} KB)")
+        sheets.append(out_path)
+    return sheets
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="跨平台核验 PDF 页数、书签大纲、可点击链接并渲染关键页 PNG"
@@ -189,6 +239,20 @@ def main():
     )
     ap.add_argument(
         "--zh-lines", action="store_true", help="提示中文行首行尾的可疑标点"
+    )
+    ap.add_argument(
+        "--sheet",
+        action="store_true",
+        help="将渲染页拼接为低分辨率 JPEG 缩略图拼图（sheet_01.jpg 等），减少视觉验收读图量",
+    )
+    ap.add_argument(
+        "--sheet-cols", type=int, default=4, help="缩略图拼图每行列数（默认 4）"
+    )
+    ap.add_argument(
+        "--sheet-thumb-width",
+        type=int,
+        default=420,
+        help="缩略图拼图单页宽度像素（默认 420）",
     )
     args = ap.parse_args()
     if not math.isfinite(args.scale) or args.scale <= 0:
@@ -250,6 +314,19 @@ def main():
         inspect_macos(pdf_path, out_dir, args.pages, args.scale)
     else:
         inspect_cross_platform(pdf_path, out_dir, args.pages, args.scale)
+
+    if args.sheet:
+        rendered_pages = (
+            [int(tok) for tok in args.pages.split(",") if tok.strip().isdigit()]
+            if args.pages not in ("all", "auto")
+            else None
+        )
+        build_contact_sheets(
+            out_dir,
+            pages=rendered_pages,
+            cols=max(1, args.sheet_cols),
+            thumb_width=max(160, args.sheet_thumb_width),
+        )
 
     if missing_links or (flagged and args.strict):
         raise SystemExit(2)

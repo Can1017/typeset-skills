@@ -122,7 +122,7 @@ CALLOUT_STYLES = ("surface", "hanging", "rule", "frame", "leftbar")
 
 # Genre presets following authoritative publishing standards:
 #   - academic: GB/T 7713.1 & university thesis / formal research report (pure black, 2em CJK indent, TOC)
-#   - tech:     IEEE / RFC / modern technical spec & architecture proposal (slate, 0pt block paragraphs, auto numbering)
+#   - tech:     IEEE / RFC / modern technical spec & architecture proposal (slate, 2em CJK indent, auto numbering)
 #   - notes:    course handbook / study guide / textbook notes (slate, 2em CJK indent, TOC, syntax highlight)
 #   - exam:     closed-book exam paper & solution set (pure black, 2em indent, no TOC, clean header)
 #   - memo:     short report / project memo / cheat sheet (slate, 2em indent, no cover/TOC)
@@ -142,7 +142,7 @@ PRESETS: Dict[str, Dict[str, object]] = {
         "mode": "doc",
         "theme": "slate",
         "font_pack": "modern",
-        "indent": "0pt",
+        "indent": "2em",
         "toc": None,
         "cover": False,
         "numbering": True,
@@ -253,7 +253,7 @@ def resolve_options(
     if eff_callout_style not in CALLOUT_STYLES:
         raise ValueError(f"无效的提示块样式 `{eff_callout_style}`，可选: {', '.join(CALLOUT_STYLES)}")
 
-    # indent (default 2em = 2 Chinese characters unless explicitly overridden or tech preset)
+    # indent (default 2em = 2 Chinese characters across all presets unless explicitly overridden)
     fm_indent = meta.get("indent")
     if indent_opt != "auto":
         raw_ind = indent_opt
@@ -698,6 +698,22 @@ def cap_typst_image_heights(typ_src: str, max_h_mm: int = 175) -> str:
 # ---------------------------------------------------------------------------
 # PDF Builder (Pandoc -> Typst -> PDF)
 # ---------------------------------------------------------------------------
+
+def _resolve_typst_root(input_dir: Path, typst_source: str) -> Path:
+    """Widen Typst project root just enough to cover valid relative parent image paths (e.g. ../figures/...)."""
+    base = input_dir.resolve()
+    dirs = [base]
+    for raw_path in re.findall(r'\bimage\(\s*"([^"]+)"', typst_source):
+        if raw_path.startswith(("/", "http://", "https://", "data:")):
+            continue
+        candidate = (base / raw_path).resolve()
+        if candidate.exists():
+            dirs.append(candidate.parent)
+    try:
+        return Path(os.path.commonpath([str(d) for d in dirs]))
+    except ValueError:
+        return base
+
 
 def _apply_section_tight_typst(main_typ: str, section_tight: Optional[Dict[int, str]], first_indent: str) -> str:
     """Wrap specific #pagebreak()-delimited Typst sections in local tighter spacing scopes."""
@@ -1230,7 +1246,7 @@ def build_pdf(
 )
 #show figure.where(kind: table): it => {{
   set block(breakable: true)
-  block(breakable: true, above: 4pt, below: 14pt, width: 100%)[#it]
+  block(breakable: true, above: 10pt, below: 14pt, width: 100%)[#it]
 }}
 #show table: set text(size: 9.6pt, fill: black)
 #show table: set par(first-line-indent: 0pt, leading: 0.82em, justify: false)
@@ -1292,7 +1308,23 @@ def build_pdf(
     inset: (x: 9pt, y: 8pt),
   )[#it]
 }}
-#show raw.where(block: false): set text(font: {code_fonts}, size: 10.0pt, fill: black)
+#show raw.where(block: false): it => {{
+  let s = it.text
+  if s.len() >= 12 {{
+    s = s.replace("/", "/\\u{{200b}}").replace("_", "_\\u{{200b}}").replace("#", "#\\u{{200b}}").replace("::", "::\\u{{200b}}")
+    s = s.replace(regex("([a-z])([A-Z])"), m => m.captures.at(0) + "\\u{{200b}}" + m.captures.at(1))
+  }}
+  text(font: {code_fonts}, size: 10.0pt, fill: black)[#s]
+}}
+
+// Subtle styling for external / document hyperlinks without altering TOC internal links
+#show link: it => {{
+  if type(it.dest) == str {{
+    text(fill: rgb("#1D4ED8"))[#underline(stroke: 0.45pt + rgb("#93C5FD"), offset: 2pt)[#it]]
+  }} else {{
+    it
+  }}
+}}
 
 // Footnotes
 #set footnote.entry(
@@ -1323,9 +1355,10 @@ def build_pdf(
         with source:
             source.write(full_typ)
         extra_fonts = discover_user_font_paths()
+        typst_root = _resolve_typst_root(input_md.parent, full_typ)
         pdf_bytes = typst.compile(
             str(tmp_typ),
-            root=str(input_md.parent),
+            root=str(typst_root),
             font_paths=extra_fonts if extra_fonts else None,
         )
         output_pdf.write_bytes(pdf_bytes)

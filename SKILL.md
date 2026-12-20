@@ -27,7 +27,7 @@ description: >-
 |---|---|---|---|---|
 | `notes` | 讲义、复习笔记、学习手册 | `editorial` | `2em` | 开 / `slate` |
 | `academic` | 论文、课程/研究报告 | `classic` | `2em` | 开 / `black` |
-| `tech` | 技术方案、架构规范 | `modern` | `0pt` | 自动编号 / `slate` |
+| `tech` | 技术方案、架构规范 | `modern` | `2em` | 自动编号 / `slate` |
 | `exam` | 闭卷试卷、随堂测验 | `classic` | `2em` | 关 / `black` |
 | `memo` | 单页备忘录、速记小抄 | `modern` | `2em` | 关 / `slate` |
 
@@ -51,10 +51,10 @@ toc: true              # true | false
 ## 3. 核心执行闭环（最小示例）
 
 ```bash
-# 标准三步闭环：体检原稿 → 生成成品（可加 --format pdf / docx）→ 渲染验收
+# 标准三步闭环：体检原稿 → 生成成品（可加 --format pdf / docx）→ 渲染验收（建议加 --sheet 生成缩略图拼图）
 uv run scripts/check_draft.py /abs/draft.md
 uv run scripts/build_doc.py /abs/draft.md -o /abs/out/result
-uv run scripts/inspect_pdf.py /abs/out/result.pdf --report /abs/out/check.json --out-dir /abs/out/previews
+uv run scripts/inspect_pdf.py /abs/out/result.pdf --require-internal-links --sheet --report /abs/out/check.json --out-dir /abs/out/previews
 ```
 
 高频按需变体（其余高级选项查 [advanced.md](references/advanced.md)）：
