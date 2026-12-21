@@ -44,6 +44,13 @@ def table_headers(page, lines):
             yield tuple((x, t) for _, x, t in cells), [i for i, _, _ in cells]
 
 
+def _same_title(printed, heading):
+    # Typst applies smart punctuation to the page, but not to PDF bookmarks.
+    def clean(text):
+        return normalize("NFKC", text).replace("’", "'").replace("‘", "'")
+    return clean(printed).endswith(clean(heading))
+
+
 def body(path):
     """Ignore changed TOC folios only for a complete, verified sequence of jumps."""
     with pymupdf.open(path) as doc:
@@ -65,7 +72,7 @@ def body(path):
                 links.append((link["kind"], link.get("uri"), bool(dest)))
                 if dest:
                     rect = link["from"]
-                    jumps.append(((rect.y0 + rect.y1) / 2, dest))
+                    jumps.append((rect, dest, []))
             lines = page.get_text(
                 "dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
             )["blocks"]
@@ -75,17 +82,24 @@ def body(path):
                 if bottom <= page.rect.height * 0.08 or y >= page.rect.height * 0.92:
                     continue
                 raw = re.sub(r"\s+", "", text)
-                match = re.fullmatch(r"(.+?)\.{4,}\u2060?(\d+)", raw)
-                if match and outline:
-                    destinations = [
-                        dest for center, dest in jumps if y <= center <= bottom
-                    ]
-                    if len(destinations) == 1:
-                        rows.append(
-                            (len(parts), match[1], int(match[2]), destinations[0])
-                        )
+                # A single TOC link can span multiple lines. Group by link bounds
+                # and retain every original character except the verified folio.
+                if outline:
+                    cx = (line["bbox"][0] + line["bbox"][2]) / 2
+                    cy = (y + bottom) / 2
+                    hits = [ids for rect, _, ids in jumps
+                            if rect.x0 <= cx <= rect.x1 and rect.y0 <= cy <= rect.y1]
+                    if len(hits) == 1:
+                        hits[0].append(len(parts))
                 page_lines.append((line["bbox"][0], (y + bottom) / 2, raw))
                 parts.append(raw)
+            for _, dest, ids in sorted(jumps, key=lambda j: j[2]):
+                if not ids:
+                    continue
+                text = "".join(parts[i] for i in ids)
+                match = re.fullmatch(r"(.+?)(?:\.{4,}|\.*\u2060)(\d+)", text)
+                if match:
+                    rows.append((ids, match[1], int(match[2]), dest))
             current = set()
             for signature, indices in table_headers(page, page_lines):
                 current.add(signature)
@@ -103,20 +117,22 @@ def body(path):
             and all(
                 target == physical
                 and printed == physical - outline[0][2] + 1
-                and normalize("NFKC", title).endswith(normalize("NFKC", heading))
+                and _same_title(title, heading)
                 for (_, title, printed, target), (_, heading, physical) in zip(
                     rows, outline
                 )
             )
         ):
-            for index, title, _, _ in rows:
-                parts[index] = title
+            for ids, title, _, _ in rows:
+                parts[ids[0]] = title
+                for idx in ids[1:]:
+                    parts[idx] = ""
         return "".join(parts), images, links, [entry[:2] for entry in outline], repeats
 
 
 def _short_body_sections(pdf, report, section_texts):
     """Map non-TOC short body pages back to explicit #pagebreak()-delimited section indices."""
-    if not section_texts or len(section_texts) < 2:
+    if not section_texts:
         return []
     short_pages = [
         row["page"]
@@ -204,11 +220,14 @@ def balance(pdf, compile_trial, gentle_trial=None, section_texts=None, section_t
 
     # Phase 2: Local per-section balancing for any remaining short tail page inside explicit pagebreak sections
     adopted_local = False
-    if section_trial is not None and section_texts and len(section_texts) >= 2:
+    if section_trial is not None and section_texts:
         short_secs = _short_body_sections(pdf, report, section_texts)
         tight_map = {}
         for sec_idx in short_secs:
-            for lvl, label in (("gentle", "轻度"), ("compact", "紧凑")):
+            levels = [("gentle", "轻度"), ("compact", "紧凑")]
+            if len(section_texts[sec_idx]) > 4000:
+                levels = [("tail-gentle", "末章轻度"), ("tail-compact", "末章紧凑")] + levels
+            for lvl, label in levels:
                 trial_map = dict(tight_map)
                 trial_map[sec_idx] = lvl
                 section_trial(candidate, adopted_global or False, trial_map)

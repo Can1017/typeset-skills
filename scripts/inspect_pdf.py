@@ -208,6 +208,29 @@ def build_contact_sheets(
     return sheets
 
 
+def visual_changes(previous, current):
+    """Compare rendered physical pages at 72 dpi, including pages added or removed."""
+    import pymupdf
+    from PIL import Image, ImageChops
+
+    changed = []
+    with pymupdf.open(previous) as old, pymupdf.open(current) as new:
+        for index in range(max(len(old), len(new))):
+            if index >= min(len(old), len(new)):
+                reason = "added" if index >= len(old) else "removed"
+                changed.append({"page": index + 1, "change": reason})
+                continue
+            a, b = (doc[index].get_pixmap(alpha=False) for doc in (old, new))
+            if (a.width, a.height) != (b.width, b.height):
+                changed.append({"page": index + 1, "change": "resized"})
+                continue
+            images = [Image.frombytes("RGB", (pix.width, pix.height), pix.samples) for pix in (a, b)]
+            box = ImageChops.difference(*images).getbbox()
+            if box:
+                changed.append({"page": index + 1, "change": "pixels", "bbox": list(box)})
+    return changed
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="跨平台核验 PDF 页数、书签大纲、可点击链接并渲染关键页 PNG"
@@ -230,6 +253,7 @@ def main():
         default="auto",
         help="核验后端",
     )
+    ap.add_argument("--baseline", type=Path, help="与旧 PDF 按物理页比较渲染结果，差异写入报告")
     ap.add_argument("--report", type=Path, help="保存全页检查报告 JSON")
     ap.add_argument("--strict", action="store_true", help="发现待复查项时返回退出码 2")
     ap.add_argument(
@@ -266,6 +290,7 @@ def main():
     missing_links = False
     if (
         args.pages == "auto"
+        or args.baseline
         or args.report
         or args.strict
         or args.require_internal_links
@@ -277,7 +302,7 @@ def main():
             result = audit(pdf_path, zh_lines=args.zh_lines)
         except ImportError:
             if (
-                args.report
+                args.report or args.baseline
                 or args.strict
                 or args.require_internal_links
                 or args.zh_lines
@@ -293,6 +318,12 @@ def main():
                 if row["warnings"]:
                     flagged.append(row["page"])
                     print(f"第 {row['page']} 页待检查", "、".join(row["warnings"]))
+            if args.baseline:
+                changes = visual_changes(args.baseline, pdf_path)
+                result["visual_changes"] = changes
+                print("视觉差异页", ", ".join(str(c["page"]) for c in changes) or "无")
+                result["preview"] = sorted(set(result["preview"]) |
+                                           {c["page"] for c in changes if c["change"] != "removed"})
             if args.pages == "auto":
                 args.pages = ",".join(map(str, result["preview"]))
             if args.report:

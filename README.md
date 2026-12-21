@@ -117,3 +117,14 @@ Markdown 使用标准 `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `
 | [高级功能与验收](references/advanced.md) | 多版预览、`--balance` 智能分页、Word 原生导出、交叉引用与成品核验 |
 | [日常写作与排错](references/daily_writing.md) | 作业要求核对（`review_writing.py`）、润色比对与 [Typst 中文排错表](references/typst_cn_pitfalls.md) |
 | [自动化测试](docs/testing.md) | 端到端场景测试说明与完整参数（`uv run scripts/build_doc.py --help`） |
+
+
+### 表格和改版复核
+
+Typst 输出会按列为长英文词预留宽度，对超过单元格宽度的长词提供换行机会。`--balance` 会在短尾页出现时试排末章或分节，只有内容和跳转校验通过、版面评分提高时才采用候选版。
+
+```sh
+uv run scripts/inspect_pdf.py new.pdf --baseline old.pdf --report check.json --out-dir previews --sheet
+```
+
+`visual_changes` 列出新增、删除、尺寸变化和像素有差异的物理页。像素范围按 72 dpi 计算，原点在左上角。正常修订也会产生变化，因此视觉差异本身不会触发 `--strict`。三线表的相邻列疑似叠字会触发复核。无框表、跨列合并、数学公式和复杂底图仍应目视确认。

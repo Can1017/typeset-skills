@@ -579,7 +579,40 @@ def _extract_bracket_cells(row_str: str) -> List[str]:
     return cells
 
 
-def format_typst_tables(typ_src: str, accent_color: str = "black") -> str:
+def _table_widths(scores, cells, width_pt):
+    """Keep the original proportions unless an unbroken word needs extra room."""
+    import math
+
+    count = len(scores)
+    unit = width_pt / 100
+    floors = []
+    for col in range(count):
+        lengths = []
+        for row in cells:
+            if col >= len(row):
+                continue
+            plain = re.sub(r"#\w+|\$[^$]*\$|<[^>]+>", "", row[col])
+            for word in re.findall(r"[A-Za-z0-9]+", plain):
+                lengths.append(sum(8 if c in "MW" else 7 if c.isupper() else 5.8 for c in word))
+        # Two insets plus rounding allowance. Reserve room for at least two CJK glyphs.
+        floors.append((max([20, *lengths]) + 12) / unit)
+    if sum(floors) > 100:
+        # Extremely long identifiers get soft wrap opportunities below.
+        floors = [min(f, max(100 / count, s)) for f, s in zip(floors, scores)]
+    if sum(floors) < 100:
+        free = [max(0, s - f) for f, s in zip(floors, scores)]
+        total = sum(free)
+        if total:
+            scores = [f + x * (100 - sum(floors)) / total for f, x in zip(floors, free)]
+    # Distribute tenths using the largest remainders so the columns always total 100%.
+    units = [math.floor(s * 10) for s in scores]
+    order = sorted(range(count), key=lambda i: scores[i] * 10 - units[i], reverse=True)
+    for i in order[:1000 - sum(units)]:
+        units[i] += 1
+    return [x / 10 for x in units]
+
+
+def format_typst_tables(typ_src: str, accent_color: str = "black", width_pt: float = 425) -> str:
     """
     Convert all Pandoc-emitted #table(...) blocks into clean academic three-line tables:
       - Auto-estimates balanced proportional column widths from actual cell content
@@ -621,8 +654,7 @@ def format_typst_tables(typ_src: str, accent_color: str = "black") -> str:
             max_w = 68.0 if ncols == 2 else (52.0 if ncols == 3 else 44.0)
             pcts = [max(min_w, min(max_w, p)) for p in pcts]
             norm = sum(pcts)
-            pcts = [round(p / norm * 100.0, 1) for p in pcts]
-            pcts[-1] = round(100.0 - sum(pcts[:-1]), 1)
+            pcts = _table_widths([p / norm * 100 for p in pcts], [hdr_cells, *rows], width_pt)
             col_spec = "(" + ", ".join(f"{p:.1f}%" for p in pcts) + ")"
             blk = re.sub(r"columns:\s*(?:\([^)]+\)|\d+),", f"columns: {col_spec},", blk, count=1)
 
@@ -727,6 +759,16 @@ def _apply_section_tight_typst(main_typ: str, section_tight: Optional[Dict[int, 
         seg = parts[pos]
         if not seg.strip():
             continue
+        prefix = ""
+        if level.startswith("tail-"):
+            # Reflow only the final chapter. Preserve all explicit section breaks.
+            # A verbatim code fence can contain apparent headings. In that case
+            # leave the section intact and let the regular section trial run.
+            headings = list(re.finditer(r"(?m)^= [^\n]+$", seg))
+            if len(headings) < 2 or "```" in seg:
+                continue
+            prefix, seg = seg[:headings[-1].start()], seg[headings[-1].start():]
+            level = level[5:]
         if level == "compact":
             hdr = (
                 f"#[\n"
@@ -743,7 +785,7 @@ def _apply_section_tight_typst(main_typ: str, section_tight: Optional[Dict[int, 
                 f"#set enum(spacing: 0.46em)\n"
                 f"#set table(inset: (x: 6pt, y: 4.5pt))\n"
             )
-        parts[pos] = f"\n{hdr}\n{seg}\n]\n"
+        parts[pos] = prefix + f"\n{hdr}\n{seg}\n]\n"
     return "".join(parts)
 
 
@@ -995,7 +1037,8 @@ def build_pdf(
         flags=re.M,
     )
 
-    main_typ = format_typst_tables(main_typ, accent_color=accent)
+    usable_mm = (page["width"] - page["left"] - page["right"]) if page else 210 - 2 * margin_lr
+    main_typ = format_typst_tables(main_typ, accent_color=accent, width_pt=usable_mm * 72 / 25.4)
 
     # Optional cover page (no header/footer, clean centered academic/formal cover)
     cover_block_typ = ""
@@ -1247,6 +1290,20 @@ def build_pdf(
 #show figure.where(kind: table): it => {{
   set block(breakable: true)
   block(breakable: true, above: 10pt, below: 14pt, width: 100%)[#it]
+}}
+#show table: it => {{
+  // Only split words which cannot fit even at the start of a fresh line.
+  let widths = it.columns
+  show table.cell: cell => {{
+    show regex("[A-Za-z0-9]{{4,}}"): word => context {{
+      let col = if type(widths) == array {{ widths.at(cell.x, default: auto) }} else {{ auto }}
+      if type(col) == relative and measure(word).width > col.ratio * {usable_mm}mm + col.length - 12pt {{
+        word.text.clusters().join("\\u{{200b}}")
+      }} else {{ word }}
+    }}
+    cell
+  }}
+  it
 }}
 #show table: set text(size: 9.6pt, fill: black)
 #show table: set par(first-line-indent: 0pt, leading: 0.82em, justify: false)
@@ -2243,12 +2300,12 @@ def main():
                 dest,
                 lambda path: build_pdf(in_md, path, compact=True, **options),
                 gentle_trial=lambda path: build_pdf(in_md, path, compact="gentle", **options),
-                section_texts=sec_texts if len(sec_texts) >= 2 else None,
+                section_texts=sec_texts,
                 section_trial=(
                     (lambda path, base_compact, tight_map: build_pdf(
                         in_md, path, compact=base_compact, section_tight=tight_map, **options
                     ))
-                    if len(sec_texts) >= 2
+                    if sec_texts
                     else None
                 ),
             )

@@ -54,8 +54,10 @@ toc: true              # true | false
 # 标准三步闭环：体检原稿 → 生成成品（可加 --format pdf / docx）→ 渲染验收（建议加 --sheet 生成缩略图拼图）
 uv run scripts/check_draft.py /abs/draft.md
 uv run scripts/build_doc.py /abs/draft.md -o /abs/out/result
-uv run scripts/inspect_pdf.py /abs/out/result.pdf --require-internal-links --sheet --report /abs/out/check.json --out-dir /abs/out/previews
+uv run scripts/inspect_pdf.py /abs/out/result.pdf --sheet --report /abs/out/check.json --out-dir /abs/out/previews
 ```
+
+对修订稿，可在检查时加 `--baseline /abs/previous.pdf`，查看报告中按物理页列出的视觉差异。分页变化会连带影响后续页。宽表要复核长标识符、列间距和续表表头。
 
 高频按需变体（其余高级选项查 [advanced.md](references/advanced.md)）：
 

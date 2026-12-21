@@ -32,3 +32,4 @@ jobs:
           .venv/bin/python tests/test_writing.py
           .venv/bin/python tests/test_advanced.py
           .venv/bin/python tests/test_review.py
+          .venv/bin/python tests/test_tables.py

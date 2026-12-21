@@ -65,6 +65,35 @@ def chinese_line_issues(blocks):
                 yield f"检查行首行尾标点（距页顶约 {round(line['bbox'][1])} 磅）"
 
 
+def table_collision(page, blocks):
+    """Find independent text runs crossing into a repeated column in a ruled table."""
+    bars = sorted({round(d["rect"].y0, 1) for d in page.get_drawings()
+                   if d["rect"].width > page.rect.width * .45 and d["rect"].height < 2})
+    for top, header, end in zip(bars, bars[1:], bars[2:]):
+        if not 8 <= header - top <= 55 or end - header < 10:
+            continue
+        rows = {}
+        for block in blocks:
+            for line in block.get("lines", []):
+                if line["dir"] != (1, 0) or not line["spans"]:
+                    continue
+                spans = line["spans"]
+                if any("math" in sp["font"].lower() for sp in spans):
+                    continue
+                y = spans[0]["origin"][1]
+                if top < y < end:
+                    key = next((k for k in rows if abs(y - k) <= 1), y)
+                    rows.setdefault(key, []).append(line["bbox"])
+        starts = Counter(round(box[0]) for row in rows.values() for box in row)
+        for row in rows.values():
+            row.sort()
+            for left, right in zip(row, row[1:]):
+                if (right[0] - left[0] > 12 and left[2] - right[0] > 1.25
+                        and starts[round(right[0])] >= 2):
+                    return True
+    return False
+
+
 def audit(path, zh_lines=False):
     import pymupdf as fitz
 
@@ -91,6 +120,11 @@ def audit(path, zh_lines=False):
                 flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES,
                 clip=fitz.INFINITE_RECT(),
             )["blocks"]
+            if table_collision(page, blocks):
+                warnings.add("表格相邻列文字疑似重叠")
+            if any(link["kind"] == fitz.LINK_GOTO and internal_page(link, names, n) is None
+                   for link in links):
+                warnings.add("文内链接目标无效")
             if zh_lines:
                 warnings.update(chinese_line_issues(blocks))
             spans = [
@@ -144,6 +178,7 @@ def audit(path, zh_lines=False):
             if (
                 body
                 and body[-1]["size"] >= 14
+                and "math" not in body[-1]["font"].lower()
                 and body[-1]["origin"][1] > 0.76 * h
                 and i < n - 1
             ):
