@@ -27,6 +27,6 @@
 
 ## 4. 增量更新工作流（保护用户手工编辑）
 
-先用 `inspect_style.py` 读取页序与手改样式，文字微调优先使用 [revise.py](workflows.md#保留页和视觉比较)。不要在唯一原稿上调用保存。
-
-需要完整重建某页时，先备份。在独立副本里调用 `ppt_kit.clear_slide_shapes(slide)`，默认清除形状、过渡、动画、旧备注和无用关系。只保留版式和仍由页面引用的资源，共享图片仍可供其他页使用。若旧备注应保留，用 `keep_notes=True`。重建后补全备注，再用 `inspect_pptx.py --baseline` 检查保留页。公开前复查母版和备注，清空形状不能代替整个文件的隐私检查。
+1. **严禁读取历史旧备份覆盖当前现行文件**：每次修订必须以用户磁盘上**最新保存的 `.pptx`** 作为输入，先自动创建带时间戳的独立备份（`revise.py` 会自动生成 `.original.pptx` 并强制输出新文件名；自定义脚本必须先调用 `ppt_kit.open_for_incremental_edit(live_pptx)` 在 `.backups/` 生成时间戳备份，再以 `deck.save_deck()` 输出新文件），绝不原地覆盖唯一原稿。
+2. **优先原位替换，绝不随意清空重建**：只要用户在 PowerPoint 里手工微调过字体、字号、颜色或文本框坐标，文字修改、换图表和改备注应一律走 [revise.py](workflows.md#保留页和视觉比较)（`--edits` / `--images` / `--notes`），它直接改写目标 XML/媒体字节，完整保留原有 `<a:rPr>` 与坐标，且逐字节校验其余页面零改动。
+3. **仅在明确要求整页重排时才清空形状**：确需完整重建某页时，须在独立副本中调用 `ppt_kit.clear_slide_shapes(slide)`（默认清除形状、过渡、动画、旧备注和无用关系；若保留旧备注传 `keep_notes=True`）。重建后补全备注，并用 `inspect_pptx.py --baseline` 核对保留页像素零漂移。公开前复查母版和备注。

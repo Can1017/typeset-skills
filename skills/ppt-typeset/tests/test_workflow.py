@@ -386,3 +386,70 @@ def test_rebuild_drops_stale_media(tmp_path):
     with ZipFile(deckpath) as z:
         assert not any(n.startswith(("ppt/media/", "ppt/notesSlides/")) for n in z.namelist())
         assert not deck.notes(z, "ppt/slides/slide1.xml")
+
+
+def test_revise_images_and_notes_preserve_fonts_and_shared_media(tmp_path):
+    src = tmp_path / "live.pptx"
+    shared_png = tmp_path / "shared.png"
+    chart_old = tmp_path / "chart_old.png"
+    chart_new = tmp_path / "chart_new.png"
+    logo_new_jpg = tmp_path / "logo_new.jpg"
+    Image.new("RGB", (60, 60), "red").save(shared_png)
+    Image.new("RGB", (120, 80), "blue").save(chart_old)
+    Image.new("RGB", (160, 80), "green").save(chart_new)
+    Image.new("RGB", (80, 40), "purple").save(logo_new_jpg)
+
+    prs = Presentation()
+    s1 = prs.slides.add_slide(prs.slide_layouts[6])
+    s1.shapes.add_picture(str(shared_png), Inches(0.5), Inches(0.5), width=Inches(1.0))
+    kit.add_textbox(s1, 1, 2, 4, 1, "第一页标题", size_pt=20, bold=True, font_mode="serif")
+    kit.add_notes(s1, "旧备注一")
+
+    s2 = prs.slides.add_slide(prs.slide_layouts[6])
+    s2.shapes.add_picture(str(shared_png), Inches(0.5), Inches(0.5), width=Inches(1.0))
+    s2.shapes.add_picture(str(chart_old), Inches(1.0), Inches(2.0), width=Inches(4.0))
+    kit.add_textbox(s2, 1, 1, 5, 0.8, "旧文案内容", size_pt=18, bold=True, font_mode="sans")
+    kit.add_notes(s2, "旧备注二")
+    prs.save(src)
+
+    out = tmp_path / "revised.pptx"
+    summary = revise(
+        src,
+        out,
+        edits={"2": {"旧文案内容": "新文案内容"}},
+        images={"2": {"1": str(logo_new_jpg), "2": str(chart_new)}},
+        notes={"1": "新备注一", "2": "新备注二\n第二行"},
+        visual=False,
+    )
+    assert summary["changed"] == [1, 2]
+    assert summary["visual_changed"] == [2]
+    assert out.with_suffix(".original.pptx").read_bytes() == src.read_bytes()
+
+    with ZipFile(src) as z_old, ZipFile(out) as z_new:
+        # Slide 1 XML must be byte-for-byte untouched (only notesSlide1 changed)
+        assert z_new.read("ppt/slides/slide1.xml") == z_old.read("ppt/slides/slide1.xml")
+        assert deck.notes(z_new, "ppt/slides/slide1.xml") == "新备注一"
+        assert deck.notes(z_new, "ppt/slides/slide2.xml") == "新备注二\n第二行"
+        # Shared PNG on slide 1 must stay red (unchanged)
+        s1_media = [t for _, t in deck.relationships(z_new, "ppt/slides/slide1.xml").values() if t.startswith("ppt/media/")]
+        assert len(s1_media) == 1
+        assert z_new.read(s1_media[0]) == shared_png.read_bytes()
+        # Slide 2 text preserved exact Source Han Sans SC latin+ea and bold
+        s2_root = ET.fromstring(z_new.read("ppt/slides/slide2.xml"))
+        runs = s2_root.findall(".//a:r", deck.NS)
+        assert any(r.find("a:t", deck.NS).text == "新文案内容" for r in runs)
+        for r in runs:
+            if r.find("a:t", deck.NS).text == "新文案内容":
+                rPr = r.find("a:rPr", deck.NS)
+                assert rPr.find("a:latin", deck.NS).get("typeface") == kit.DEFAULT_SANS
+                assert rPr.find("a:ea", deck.NS).get("typeface") == kit.DEFAULT_SANS
+                assert rPr.get("b") == "1"
+
+
+def test_open_for_incremental_edit_creates_unique_timestamped_backups(original, tmp_path):
+    prs1, bak1 = kit.open_for_incremental_edit(original)
+    prs2, bak2 = kit.open_for_incremental_edit(original)
+    assert bak1.exists() and bak2.exists() and bak1 != bak2
+    assert bak1.parent == original.parent / ".backups"
+    assert bak1.read_bytes() == original.read_bytes() == bak2.read_bytes()
+    assert len(prs1.slides) == len(prs2.slides) == 3

@@ -42,11 +42,11 @@ kit.add_notes(slide, "建议 30 秒。说明两个楼层座位总数相同，比
 ## 保留页和视觉比较
 
 ```bash
-uv run scripts/revise.py old.pptx --edits edits.json --keep 1,3-4 -o out/new.pptx
+uv run scripts/revise.py old.pptx --edits edits.json --images images.json --notes notes.json --keep 1,3-4 -o out/new.pptx
 uv run scripts/inspect_pptx.py out/new.pptx --baseline old.pptx --allow-changes 2 --out-dir out/compare --sheet
 ```
 
-`edits.json` 例如 `{"2":{"旧标题":"新标题"}}`。按展示顺序编号，包含隐藏页。只改普通段落里的唯一匹配，可跨文本片段，替换部分沿用首个匹配片段的样式。多条替换按 JSON 顺序执行。找不到或匹配多处均停止。字段、图片、图表数据和备注不在文字修订范围内。保留页、图片、图表、关系与备注等未编辑部件的解压字节逐项比较。使用 `--no-render` 只做结构核对，交付前仍需视觉验收。
+`edits.json` 例如 `{"2":{"旧标题":"新标题"}}`；`images.json` 例如 `{"5":{"1":"/abs/new_fig.png"}}`（键支持 1 开始的图片序号或精确形状名，替换时自动按新图比例居中适配原图框，若原媒体被其他页共享或扩展名不同则自动分配新媒体文件，绝不污染其他页）；`notes.json` 例如 `{"1":"新演讲备注"}`。三项参数可任选其一或组合使用。按展示顺序编号，包含隐藏页。只改普通段落里的唯一匹配，可跨文本片段，替换部分沿用首个匹配片段的样式（完整保留用户手调的字体、`panose` 与文本框坐标）。找不到或匹配多处均停止。保留页、未改图片、图表、关系与备注等未编辑部件的解压字节逐项比较。使用 `--no-render` 只做结构核对，交付前仍需视觉验收。
 
 默认先用同一引擎导出两版，按页序和内部 ID 识别变化。通道差大于 12 的像素比例超过 `--threshold`（默认 0.0001）才记为变化。查看 `change_XX.png` 左边原稿和右边新稿。插页、主题变化和动态日期可能导致额外差异。不可见页没有像素比较，检查 `unrendered`。遇到意外变化时保留备份和报告，换新文件名复测。
 

@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import glob
 import re
+import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Optional, Sequence, Tuple
 
 from deck import atomic
 from PIL import Image
+from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -448,6 +451,10 @@ def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="",
         "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
         "bar": XL_CHART_TYPE.BAR_CLUSTERED,
         "line": XL_CHART_TYPE.LINE_MARKERS,
+        "area": XL_CHART_TYPE.AREA,
+        "stacked": XL_CHART_TYPE.COLUMN_STACKED,
+        "pie": XL_CHART_TYPE.PIE,
+        "doughnut": XL_CHART_TYPE.DOUGHNUT,
     }
     if (
         not categories
@@ -455,6 +462,13 @@ def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="",
         or any(len(v) != len(categories) or not all(isfinite(a) for a in v) for v in series.values())
     ):
         raise ValueError("Expected nonempty, finite data matching category count")
+    circular = kind in ("pie", "doughnut")
+    if kind not in types:
+        raise ValueError(f"Unsupported chart kind {kind}")
+    if circular:
+        values = next(iter(series.values()))
+        if len(series) != 1 or min(values) < 0 or sum(values) <= 0:
+            raise ValueError("Pie and doughnut charts require one nonnegative, nonzero series")
     data = CategoryChartData()
     data.categories = list(categories)
     for name, values in series.items():
@@ -466,7 +480,7 @@ def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="",
     chart = frame.chart
     chart.font.name = DEFAULT_SANS
     chart.font.size = Pt(13)
-    chart.has_legend = len(series) > 1
+    chart.has_legend = circular or len(series) > 1
     if chart.has_legend:
         chart.legend.position = XL_LEGEND_POSITION.BOTTOM
         chart.legend.include_in_layout = False
@@ -475,9 +489,26 @@ def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="",
         chart.chart_title.text_frame.text = title
         for r in chart.chart_title.text_frame.paragraphs[0].runs:
             style_run(r, 16, PALETTE_DEFAULT["dark"], True)
+    if circular:
+        palette = colors or [PALETTE_DEFAULT[k] for k in ("slate", "primary", "jade", "amber", "muted")]
+        for i, point in enumerate(chart.series[0].points):
+            point.format.fill.solid()
+            point.format.fill.fore_color.rgb = palette[i % len(palette)]
+        labels = chart.plots[0]
+        labels.has_data_labels = True
+        labels.data_labels.show_percentage = True
+        labels.data_labels.show_value = False
+        labels.data_labels.font.size = Pt(12 if w < 7 else 15)
+        labels.data_labels.font.bold = True
+        labels.data_labels.font.color.rgb = PALETTE_DEFAULT["white"]
+        if kind == "doughnut":
+            hole = chart._chartSpace.xpath(".//c:holeSize")
+            if hole:
+                hole[0].set("val", "32")
+        return chart
     chart.value_axis.has_major_gridlines = True
     chart.value_axis.major_gridlines.format.line.color.rgb = PALETTE_DEFAULT["rule"]
-    if kind != "line":
+    if kind not in ("line", "area"):
         for i, s in enumerate(chart.series):
             s.format.fill.solid()
             s.format.fill.fore_color.rgb = PALETTE_DEFAULT[("slate", "primary", "jade", "amber")[i % 4]]
@@ -487,7 +518,9 @@ def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="",
                     point.format.fill.fore_color.rgb = color
         plot = chart.plots[0]
         plot.gap_width = 95
-        if len(categories) <= 8 and len(series) == 1:
+        if kind == "stacked":
+            plot.overlap = 100
+        if kind != "stacked" and len(categories) <= 8 and len(series) == 1:
             plot.has_data_labels = True
             plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
             plot.data_labels.font.size = Pt(14)
@@ -519,7 +552,12 @@ def add_notes(slide, text: str) -> None:
 
 
 def clear_slide_shapes(slide, *, keep_notes=False) -> None:
-    """Remove all shapes on an existing slide for in-place incremental rebuilds."""
+    """
+    Remove all shapes on an existing slide.
+    WARNING: Destroys manual user edits (positions, fonts, styles). Never call on pages where
+    the user has manually fine-tuned typography or layout; prefer revise.py (--edits / --images
+    / --notes) for scoped in-place edits that preserve exact PowerPoint XML and untouched parts.
+    """
     spTree = slide.shapes._spTree
     for child in list(spTree):
         tag = child.tag.split("}")[-1]
@@ -541,6 +579,39 @@ def clear_slide_shapes(slide, *, keep_notes=False) -> None:
         slide.part.drop_rel(rid)
     if not keep_notes:
         slide.part.__dict__.pop("notes_slide", None)
+
+
+def backup_pptx(pptx_path: Path, backup_dir: Optional[Path] = None) -> Path:
+    """
+    Create a timestamped, non-destructive backup of the CURRENT live .pptx file on disk.
+    Never overwrites an existing backup file.
+    """
+    src = Path(pptx_path).resolve()
+    if not src.exists():
+        raise FileNotFoundError(f"Cannot back up missing file: {src}")
+    bdir = Path(backup_dir).resolve() if backup_dir else (src.parent / ".backups")
+    bdir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dest = bdir / f"{src.stem}_{ts}{src.suffix}"
+    n = 1
+    while dest.exists():
+        dest = bdir / f"{src.stem}_{ts}_{n}{src.suffix}"
+        n += 1
+    shutil.copy2(src, dest)
+    return dest
+
+
+def open_for_incremental_edit(
+    pptx_path: Path, backup_dir: Optional[Path] = None
+) -> Tuple[Presentation, Path]:
+    """
+    Safe entry point when custom Python code must open an existing .pptx:
+    1. Backs up the CURRENT live file on disk with a timestamp (never a stale hardcoded backup).
+    2. Loads the live file directly; caller should save to a NEW output path via deck.save_deck().
+    """
+    src = Path(pptx_path).resolve()
+    bak = backup_pptx(src, backup_dir=backup_dir)
+    return Presentation(str(src)), bak
 
 
 def composite_cover_scrim(
