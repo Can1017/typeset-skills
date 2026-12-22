@@ -207,16 +207,129 @@ def revise(source, output, edits, author):
             os.link(tmp, output)
 
 
+def inspect_revisions(source: Path) -> dict:
+    """Read existing Word tracked changes (<w:ins>/<w:del>) and comments with anchor text."""
+    if source.suffix.lower() != ".docx":
+        raise ValueError("Expected a .docx file")
+    with ZipFile(source) as z:
+        if DOCUMENT not in z.namelist():
+            raise ValueError("Invalid DOCX: missing word/document.xml")
+        doc = read_xml(z, DOCUMENT)
+        comments_meta: dict[str, dict] = {}
+        if COMMENTS in z.namelist():
+            croot = read_xml(z, COMMENTS)
+            for c in croot.findall(f".//{W}comment"):
+                cid = c.get(ID, "")
+                ctext = "\n".join(
+                    "".join(t.text or "" for t in p.iter(W + "t"))
+                    for p in c.findall(f".//{W}p")
+                ).strip()
+                comments_meta[cid] = {
+                    "id": cid,
+                    "author": c.get(W + "author", ""),
+                    "date": c.get(W + "date", ""),
+                    "text": ctext,
+                }
+
+        revisions: list[dict] = []
+        active_anchors: dict[str, list[str]] = {}
+        comment_anchors: dict[str, tuple[int, str]] = {}
+
+        for p_idx, para in enumerate(doc.iter(W + "p"), 1):
+            p_text = "".join(t.text or "" for t in para.iter(W + "t")).strip()
+            for el in para.iter():
+                if el.tag == W + "commentRangeStart":
+                    cid = el.get(ID, "")
+                    active_anchors[cid] = []
+                elif el.tag == W + "commentRangeEnd":
+                    cid = el.get(ID, "")
+                    if cid in active_anchors:
+                        anchor = "".join(active_anchors.pop(cid)).strip()
+                        comment_anchors[cid] = (p_idx, anchor)
+                elif el.tag == W + "t" and active_anchors:
+                    val = el.text or ""
+                    for buf in active_anchors.values():
+                        buf.append(val)
+                elif el.tag in (W + "ins", W + "del"):
+                    kind = "ins" if el.tag == W + "ins" else "del"
+                    t_tag = W + ("t" if kind == "ins" else "delText")
+                    rtext = "".join(n.text or "" for n in el.iter(t_tag))
+                    revisions.append(
+                        {
+                            "id": el.get(ID, ""),
+                            "kind": kind,
+                            "author": el.get(W + "author", ""),
+                            "date": el.get(W + "date", ""),
+                            "text": rtext,
+                            "paragraph_index": p_idx,
+                            "paragraph_preview": p_text[:80],
+                        }
+                    )
+
+        comments_list: list[dict] = []
+        for cid, meta in comments_meta.items():
+            p_idx, anchor = comment_anchors.get(cid, (None, ""))
+            comments_list.append(
+                {
+                    **meta,
+                    "paragraph_index": p_idx,
+                    "anchor_text": anchor,
+                }
+            )
+
+    return {
+        "source": str(source),
+        "revision_count": len(revisions),
+        "comment_count": len(comments_list),
+        "revisions": revisions,
+        "comments": comments_list,
+    }
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", type=Path)
-    ap.add_argument("--author", required=True)
-    ap.add_argument("--edits", type=Path, required=True)
-    ap.add_argument("-o", "--output", type=Path, required=True)
+    ap.add_argument("--inspect", action="store_true", help="Read existing tracked changes and comments")
+    ap.add_argument(
+        "--json",
+        nargs="?",
+        const="-",
+        default=None,
+        help="With --inspect: print JSON to stdout (--json / --json -) or write to a .json file",
+    )
+    ap.add_argument("--author")
+    ap.add_argument("--edits", type=Path)
+    ap.add_argument("-o", "--output", type=Path)
     args = ap.parse_args()
     try:
-        revise(
-            args.source, args.output, json.loads(args.edits.read_text(encoding="utf-8-sig")), args.author
-        )
+        if args.inspect:
+            report = inspect_revisions(args.source)
+            if args.json == "-":
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            elif args.json:
+                out_json = Path(args.json)
+                if out_json.suffix.lower() != ".json" or out_json.resolve() == args.source.resolve():
+                    raise ValueError("Choose a separate .json output path")
+                out_json.parent.mkdir(parents=True, exist_ok=True)
+                out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            else:
+                print(
+                    f"{report['source']}  修订 {report['revision_count']} 条  批注 {report['comment_count']} 条"
+                )
+                for r in report["revisions"]:
+                    tag = "插入" if r["kind"] == "ins" else "删除"
+                    print(f"  [修订 #{r['id']} · {tag}] P{r['paragraph_index']} ({r['author']}): {r['text']!r}")
+                for c in report["comments"]:
+                    loc = f"P{c['paragraph_index']}" if c["paragraph_index"] else "未锚定"
+                    print(f"  [批注 #{c['id']}] {loc} ({c['author']}) 锚点={c['anchor_text']!r} -> {c['text']}")
+        else:
+            if not (args.author and args.edits and args.output):
+                ap.error("Editing mode requires --author, --edits, and -o/--output (or use --inspect)")
+            revise(
+                args.source,
+                args.output,
+                json.loads(args.edits.read_text(encoding="utf-8-sig")),
+                args.author,
+            )
     except (ValueError, OSError, BadZipFile, KeyError, ET.XMLSyntaxError) as exc:
         ap.error(str(exc))

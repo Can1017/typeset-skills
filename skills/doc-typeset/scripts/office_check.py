@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 ORDERS = {
     "pPr": "pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange",
@@ -31,6 +32,41 @@ def word_issues(root, part):
             positions = [rank[c.tag] for c in el if c.tag in rank]
             if positions != sorted(positions):
                 yield f"{part}: out-of-order {el.tag[len(W) :]} children"
+
+
+def word_comment_issues(z, files):
+    if "word/document.xml" not in files:
+        return
+    doc = ET.fromstring(z.read("word/document.xml"))
+    starts = [el.get(W + "id") for el in doc.iter(W + "commentRangeStart")]
+    ends = [el.get(W + "id") for el in doc.iter(W + "commentRangeEnd")]
+    refs = [el.get(W + "id") for el in doc.iter(W + "commentReference")]
+    if Counter(starts) != Counter(ends):
+        yield "word/document.xml: mismatched commentRangeStart/commentRangeEnd"
+    defined = set()
+    if "word/comments.xml" in files:
+        croot = ET.fromstring(z.read("word/comments.xml"))
+        ids = [el.get(W + "id") for el in croot.iter(W + "comment")]
+        if len(ids) != len(set(ids)):
+            yield "word/comments.xml: duplicate comment id"
+        defined = set(ids)
+    for cid in sorted(set(starts) | set(ends) | set(refs)):
+        if cid is not None and cid not in defined:
+            yield f"word/document.xml: undefined comment id {cid}"
+
+
+def ppt_slide_issues(root, part):
+    tree = root.find(f"{P}cSld/{P}spTree")
+    if tree is None:
+        return
+    seen = set()
+    for el in tree.iter(P + "cNvPr"):
+        sid = el.get("id")
+        if sid is None:
+            continue
+        if sid in seen:
+            yield f"{part}: duplicate shape id {sid}"
+        seen.add(sid)
 
 
 def issues(z):
@@ -81,6 +117,9 @@ def issues(z):
                     yield f"{name}: missing relationship {v}"
         if name.startswith("word/"):
             yield from word_issues(root, name)
+        elif name.startswith(("ppt/slides/", "ppt/slideLayouts/", "ppt/slideMasters/")):
+            yield from ppt_slide_issues(root, name)
+    yield from word_comment_issues(z, files)
 
 
 def check(path):

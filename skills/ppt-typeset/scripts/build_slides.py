@@ -334,6 +334,7 @@ def build(
     if not template:
         prs.slide_width = Inches(40 / 3)
         prs.slide_height = Inches(7.5)
+        kit.set_theme_fonts(prs)
     layouts = layouts or {}
     if not isinstance(layouts, dict) or any(
         key not in {str(i + 1) for i in range(len(entries))} or not isinstance(v, str)

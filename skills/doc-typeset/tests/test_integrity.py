@@ -20,7 +20,7 @@ from content_check import snapshot
 from native_word import staging_paths
 from office_check import check
 from review_writing import review
-from revise_docx import revise
+from revise_docx import inspect_revisions, revise
 
 
 def rejects(fn):
@@ -59,6 +59,21 @@ def run(root):
     again = root / "again.docx"
     revise(out, again, [dict(old="另段", comment="另评")], "审阅")
     assert len(Document(again).comments) == 2 and not check(again)
+    # Inspect existing tracked changes and comments with anchors
+    insp = inspect_revisions(again)
+    assert insp["revision_count"] == 2 and insp["comment_count"] == 2
+    assert {r["kind"] for r in insp["revisions"]} == {"ins", "del"}
+    assert any(c["text"] == "确认阶段" and c["anchor_text"] == "提交" for c in insp["comments"])
+    assert any(c["text"] == "另评" and c["anchor_text"] == "另段" for c in insp["comments"])
+    # Verify office_check catches mismatched commentRangeStart/End
+    broken = root / "broken_comment.docx"
+    with ZipFile(again) as z_in, ZipFile(broken, "w") as z_out:
+        for item in z_in.infolist():
+            blob = z_in.read(item.filename)
+            if item.filename == "word/document.xml":
+                blob = blob.replace(b"commentRangeEnd", b"bookmarkEnd", 1)
+            z_out.writestr(item, blob)
+    assert any("commentRangeStart/commentRangeEnd" in msg for msg in check(broken))
     rejects(lambda: revise(src, src, [dict(old="完成", new="改")], "审阅"))
     rejects(lambda: revise(src, out, [dict(old="完成", new="改")], "审阅"))
     for old in ("不存在", "。", "完成\n"):

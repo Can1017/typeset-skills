@@ -127,6 +127,79 @@ def map_pages(pages, count):
     raise ValueError(f"Cannot map {count} PDF pages to {len(pages)} slides ({len(visible)} visible)")
 
 
+FALLBACK_FONT_TOKENS = (
+    "dejavu",
+    "liberation",
+    "droidsansfallback",
+    "lastresort",
+    "notosansfallback",
+)
+
+
+def _norm_font(name: str) -> str:
+    """Normalize a PDF or OOXML font name for declared-vs-rendered comparison."""
+    s = re.sub(r"^[A-Z]{6}\+", "", name or "")
+    s = re.sub(
+        r"[-_\s]*(?:Bold|Regular|Italic|Oblique|Medium|Light|Heavy|SemiBold|ExtraLight|Normal|MT|PS)+$",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"[\s\-_]+", "", s).casefold()
+
+
+def declared_slide_fonts(root) -> set[str]:
+    """Collect explicit non-theme font families declared on visible runs of a slide XML."""
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+    declared = set()
+    for r in root.findall(".//a:r", ns):
+        txt = (r.findtext("a:t", "", ns) or "").strip()
+        if not txt:
+            continue
+        rPr = r.find("a:rPr", ns)
+        if rPr is None:
+            continue
+        for tag in ("a:latin", "a:ea"):
+            el = rPr.find(tag, ns)
+            if el is not None:
+                face = (el.get("typeface") or "").strip()
+                if face and not face.startswith("+"):
+                    declared.add(face)
+    return declared
+
+
+def font_substitution_warnings(declared: set[str], rendered: list[str], slide_num: int) -> list[dict]:
+    """Flag silent font substitutions by comparing declared PPTX fonts against rendered PDF fonts."""
+    if not declared or not rendered:
+        return []
+    decl_norm = {_norm_font(f): f for f in declared if _norm_font(f)}
+    rend_norm = {_norm_font(f): f for f in rendered if _norm_font(f)}
+    hits = []
+    # 1. Explicit fallback font family appeared in PDF without being declared
+    for rn, orig in rend_norm.items():
+        if any(tok in rn for tok in FALLBACK_FONT_TOKENS) and rn not in decl_norm:
+            hits.append(
+                dict(
+                    slide=slide_num,
+                    code="FONT_SUBSTITUTION",
+                    sample=f"Unexpected fallback font rendered: {orig}",
+                )
+            )
+    # 2. Declared custom/CJK font family completely absent from rendered PDF fonts
+    for dn, orig in decl_norm.items():
+        if dn in ("arial", "helvetica", "timesnewroman", "couriernew"):
+            continue
+        if not any(dn in rn or rn in dn for rn in rend_norm):
+            hits.append(
+                dict(
+                    slide=slide_num,
+                    code="FONT_SUBSTITUTION",
+                    sample=f"Declared font '{orig}' not found in rendered PDF ({', '.join(rendered[:4])})",
+                )
+            )
+    return hits
+
+
 def cjk_line_punct_warnings(page, slide_num: int) -> list[dict]:
     """Detect rendered lines starting with CJK closing punctuation or ending with opening punctuation."""
     hits = []
@@ -150,11 +223,14 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = dict(slide_images=[], sheet=None, issues=[], warnings=[], pages_detail=[])
     expected = {}
+    declared_fonts = {}
     if source:
         with zipfile.ZipFile(source) as z:
             _, slides = index(z)
             for s in slides:
-                expected[s["slide"]] = text_of(ET.fromstring(z.read(s["part"])))
+                sroot = ET.fromstring(z.read(s["part"]))
+                expected[s["slide"]] = text_of(sroot)
+                declared_fonts[s["slide"]] = declared_slide_fonts(sroot)
     with pymupdf.open(pdf_path) as doc:
         n = len(doc)
         summary["pages"] = n
@@ -198,6 +274,9 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             if re.search(cjk, expected.get(num, "")) and not re.search(cjk, page.get_text()):
                 issue("NO_CJK_TEXT")
             summary["warnings"].extend(cjk_line_punct_warnings(page, num))
+            summary["warnings"].extend(
+                font_substitution_warnings(declared_fonts.get(num, set()), fonts, num)
+            )
             if make_sheet:
                 im.thumbnail((cw - 18, ch - 30))
                 x, y = i % c * cw + 9, i // c * ch + 24

@@ -221,10 +221,93 @@ def test_editorial_defaults_bg_overlap_and_json_stdout():
         assert "封面讲 10 秒" in parsed["order"][0]["notes"]
 
 
+def test_theme_fonts_raster_font_audit_and_manage_slides():
+    import inspect_pptx
+    import manage_slides
+    import office_check
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        # 1. set_theme_fonts updates theme1.xml majorFont & minorFont (latin/ea/Hans)
+        d1 = td_p / "part1.pptx"
+        subprocess.run(
+            [sys.executable, str(SKILL_ROOT / "examples" / "demo_deck.py"), "-o", str(d1)],
+            check=True,
+            capture_output=True,
+        )
+        with ZipFile(d1) as z:
+            theme_xml = z.read("ppt/theme/theme1.xml").decode("utf-8")
+            assert kit.DEFAULT_SERIF in theme_xml
+            assert kit.DEFAULT_SANS in theme_xml
+            assert not office_check.check(d1)
+
+        # 2. ensure_raster_image converts SVG cleanly to 300 DPI PNG and embeds via add_image_fit
+        svg_path = td_p / "diagram.svg"
+        svg_path.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">'
+            '<rect width="200" height="100" fill="#94070A"/></svg>',
+            encoding="utf-8",
+        )
+        png_out = kit.ensure_raster_image(svg_path, out_dir=td_p / "raster")
+        assert png_out.exists() and png_out.suffix == ".png"
+        with Image.open(png_out) as im:
+            assert im.width > 200 and im.height > 100
+
+        # 3. Build a second deck with an SVG figure + an orphan media file to test merge, reorder, duplicate, clean
+        d2 = td_p / "part2.pptx"
+        prs2 = Presentation()
+        prs2.slide_width = Inches(13.333)
+        prs2.slide_height = Inches(7.5)
+        kit.set_theme_fonts(prs2)
+        s_a = prs2.slides.add_slide(prs2.slide_layouts[6])
+        kit.add_chrome(s_a, "05 · 后半部分", "合稿测试页 A", "10")
+        kit.add_image_fit(s_a, svg_path, 1.0, 2.0, 4.0, 2.0)
+        kit.add_notes(s_a, "后半部分第 1 页讲 30 秒。")
+        s_b = prs2.slides.add_slide(prs2.slide_layouts[6])
+        kit.add_chrome(s_b, "06 · 后半部分", "合稿测试页 B", "11")
+        kit.add_notes(s_b, "后半部分第 2 页讲 20 秒。")
+        prs2.save(str(d2))
+
+        # Merge part1 (3 slides) + part2 (2 slides) -> 5 slides, 0 package issues!
+        merged = td_p / "merged.pptx"
+        mrep = manage_slides.manage(d1, merged, merge=[d2])
+        assert mrep["final_slides"] == 5
+        assert not office_check.check(merged), office_check.check(merged)
+        m_prs = Presentation(str(merged))
+        assert len(m_prs.slides) == 5
+        assert "合稿测试页 A" in "".join(sh.text for sh in m_prs.slides[3].shapes if sh.has_text_frame)
+        assert "后半部分第 1 页" in m_prs.slides[3].notes_slide.notes_text_frame.text
+
+        # Reorder + duplicate + drop + clean in one pass (order: 1,4,4,5 -> 4 slides, cloned notes!)
+        reordered = td_p / "reordered.pptx"
+        rrep = manage_slides.manage(merged, reordered, order="1,4,4,5", clean=True)
+        assert rrep["final_slides"] == 4
+        assert not office_check.check(reordered), office_check.check(reordered)
+        r_prs = Presentation(str(reordered))
+        assert len(r_prs.slides) == 4
+        # Duplicated slide 2 & 3 must have distinct notesSlide parts
+        assert r_prs.slides[1].notes_slide.part.partname != r_prs.slides[2].notes_slide.part.partname
+
+        # 4. font_substitution_warnings catches unexpected fallback & missing declared CJK font
+        w_ok = inspect_pptx.font_substitution_warnings(
+            {"Source Han Serif SC", "Source Han Sans SC", "Arial"},
+            ["SourceHanSerifSC-Bold", "SourceHanSansSC-Regular", "Arial-BoldMT"],
+            1,
+        )
+        assert w_ok == []
+        w_bad = inspect_pptx.font_substitution_warnings(
+            {"Source Han Serif SC"},
+            ["DejaVuSans", "SongtiSC-Regular"],
+            2,
+        )
+        assert len(w_bad) >= 2 and all(w["code"] == "FONT_SUBSTITUTION" for w in w_bad)
+
+
 if __name__ == "__main__":
     test_demo_deck_passes_strict_audit()
     test_audit_catches_font_math_cliche_and_missing_notes()
     test_inspect_style_and_extract_template()
     test_render_preview_if_engine_available()
     test_editorial_defaults_bg_overlap_and_json_stdout()
+    test_theme_fonts_raster_font_audit_and_manage_slides()
     print("All ppt-typeset tests passed.")

@@ -171,6 +171,23 @@ def replace_images_on_slide(
         if not img_path.exists():
             raise FileNotFoundError(f"Replacement image not found: {img_path}")
         ext = img_path.suffix.lower()
+        if ext in (".svg", ".pdf", ".webp", ".tif", ".tiff"):
+            import tempfile
+            import pymupdf
+
+            cache_dir = Path(tempfile.mkdtemp(prefix="ppt_revise_raster_"))
+            raster_out = cache_dir / f"{img_path.stem}_300dpi.png"
+            if ext in (".svg", ".pdf"):
+                with pymupdf.open(str(img_path)) as rdoc:
+                    if not len(rdoc):
+                        raise ValueError(f"Empty vector asset: {img_path}")
+                    rdoc[0].get_pixmap(dpi=300, alpha=(ext == ".svg")).save(str(raster_out))
+            else:
+                with Image.open(img_path) as rim:
+                    mode = "RGBA" if "A" in rim.getbands() else "RGB"
+                    rim.convert(mode).save(raster_out, format="PNG")
+            img_path = raster_out
+            ext = ".png"
         if ext not in IMG_MIME:
             raise ValueError(f"Unsupported replacement image format: {img_path}")
 

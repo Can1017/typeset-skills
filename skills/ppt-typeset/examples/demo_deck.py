@@ -26,6 +26,7 @@ def build_demo(out_pptx: Path) -> Path:
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
+    kit.set_theme_fonts(prs)
     blank = prs.slide_layouts[6]
 
     # Slide 1: Minimal dark crimson cover

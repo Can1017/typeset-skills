@@ -22,7 +22,7 @@ description: >-
 | 新写、扩写或润色文稿 | 结论先行、按读者问题组织，严控修改边界 | [writing_and_style_guide.md](references/writing_and_style_guide.md) |
 | 日常文书、作业核对或润色比对 | 用 `review_writing.py --brief / --against` 核查 | [daily_writing.md](references/daily_writing.md) |
 | 直接排版（未提模板） | 按文体直接选下表预设，勿索要外部模板 | 见第 2 节 |
-| 保留 Word 修订痕迹或添加批注 | 用 `revise_docx.py` 修改唯一匹配的普通文字，另存新稿，回读原文与批注 | [revisions.md](references/revisions.md) |
+| 审阅或写入 Word 修订痕迹与批注 | 先用 `revise_docx.py --inspect` 读取已有修订与批注锚点；写入时用 `revise_docx.py --author --edits` 另存新稿并回读 | [revisions.md](references/revisions.md) |
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式；需封面/页眉/编号加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
 | 保留原 Word 结构并填 `{{字段}}` | 先列字段再 `fill_docx.py`；插多段正文加 `--body` | [template_workflow.md](references/template_workflow.md#填写固定-word-表单) |
 
@@ -62,7 +62,7 @@ toc: true              # true | false
 uv run scripts/check_draft.py /abs/draft.md
 uv run scripts/build_doc.py /abs/draft.md -o /abs/out/result
 uv run scripts/office_check.py /abs/out/result.docx
-uv run scripts/inspect_pdf.py /abs/out/result.pdf --sheet --report /abs/out/check.json --out-dir /abs/out/previews
+uv run scripts/inspect_pdf.py /abs/out/result.pdf --sheet --zh-lines --report /abs/out/check.json --out-dir /abs/out/previews
 ```
 
 对修订稿，可在检查时加 `--baseline /abs/previous.pdf`，查看报告中按物理页列出的视觉差异。分页变化会连带影响后续页。宽表要复核长标识符、列间距和续表表头。

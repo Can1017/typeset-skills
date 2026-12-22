@@ -69,6 +69,93 @@ def clear_shape_shadow(shape) -> None:
         ref.set("idx", "0")
 
 
+def set_theme_fonts(
+    prs: Presentation,
+    major_font: str = DEFAULT_SERIF,
+    minor_font: str = DEFAULT_SANS,
+) -> int:
+    """
+    Update ppt/theme/theme*.xml majorFont/minorFont (latin, ea, cs, Hans, Hant) so PowerPoint
+    does not fall back to Calibri/SimSun when users manually edit or insert textboxes.
+    Returns the number of theme parts updated.
+    """
+    from lxml import etree as LET
+
+    a_ns = f"{{{DRAWINGML_NS}}}"
+    updated = 0
+    for part in prs.part.package.iter_parts():
+        partname = str(part.partname)
+        if not (partname.startswith("/ppt/theme/") and partname.endswith(".xml")):
+            continue
+        root = LET.fromstring(part.blob, parser=LET.XMLParser(resolve_entities=False))
+        changed = False
+        for tag, face in (("majorFont", major_font), ("minorFont", minor_font)):
+            for grp in root.findall(f".//{a_ns}{tag}"):
+                for slot in ("latin", "ea", "cs"):
+                    el = grp.find(f"{a_ns}{slot}")
+                    if el is not None:
+                        el.set("typeface", face)
+                        changed = True
+                for script in ("Hans", "Hant"):
+                    el = grp.find(f"{a_ns}font[@script='{script}']")
+                    if el is not None:
+                        el.set("typeface", face)
+                        changed = True
+                    else:
+                        new_el = LET.SubElement(grp, f"{a_ns}font")
+                        new_el.set("script", script)
+                        new_el.set("typeface", face)
+                        changed = True
+        if changed:
+            part._blob = LET.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
+            updated += 1
+    return updated
+
+
+def ensure_raster_image(
+    src_path: Path,
+    out_dir: Optional[Path] = None,
+    dpi: int = 300,
+    page_index: int = 0,
+) -> Path:
+    """
+    Ensure an image asset is a PowerPoint-safe raster format (.png/.jpg/.jpeg/.gif/.bmp).
+    Automatically rasterizes .svg / .pdf via PyMuPDF (at `dpi`, preserving transparency)
+    and converts .webp / .tif / .tiff / .ico via Pillow.
+    """
+    src = Path(src_path)
+    if not src.exists():
+        raise FileNotFoundError(f"Image asset not found: {src}")
+    ext = src.suffix.lower()
+    if ext in (".png", ".jpg", ".jpeg", ".gif", ".bmp"):
+        return src
+    dest_dir = Path(out_dir) if out_dir else (src.parent / ".raster_cache")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{src.stem}_{dpi}dpi.png"
+    if ext in (".svg", ".pdf"):
+        try:
+            import pymupdf
+        except ImportError as exc:
+            raise RuntimeError(
+                f"Rasterizing {ext} requires pymupdf (run with `uv run --with pymupdf ...`)."
+            ) from exc
+        with pymupdf.open(str(src)) as doc:
+            if not (0 <= page_index < len(doc)):
+                raise ValueError(f"Page {page_index} out of range for {src} ({len(doc)} pages)")
+            page = doc[page_index]
+            pix = page.get_pixmap(dpi=dpi, alpha=(ext == ".svg"))
+            with atomic(dest, ".png", src) as tmp:
+                pix.save(str(tmp))
+        return dest
+    if ext in (".webp", ".tif", ".tiff", ".ico"):
+        with Image.open(src) as im:
+            mode = "RGBA" if "A" in im.getbands() else "RGB"
+            with atomic(dest, ".png", src) as tmp:
+                im.convert(mode).save(tmp, format="PNG")
+        return dest
+    raise ValueError(f"Unsupported image asset format: {src.suffix}")
+
+
 def set_run_fonts(run, latin: str, ea: str, baseline: int = 0) -> None:
     """Explicitly set a:latin, a:ea, and a:cs typefaces plus optional baseline offset."""
     rPr = run._r.get_or_add_rPr()
@@ -561,8 +648,10 @@ def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="",
 
 
 def add_image_fit(slide, img_path: Path, x: float, y: float, max_w: float, max_h: float):
-    """Embed image centered inside (x, y, max_w, max_h) preserving aspect ratio."""
-    with Image.open(img_path) as im:
+    """Embed image centered inside (x, y, max_w, max_h) preserving aspect ratio.
+    Automatically rasterizes .svg / .pdf / .webp assets to high-DPI PNG first."""
+    raster_path = ensure_raster_image(Path(img_path))
+    with Image.open(raster_path) as im:
         iw, ih = im.size
     aspect = iw / ih
     if max_w / max_h > aspect:
@@ -574,7 +663,7 @@ def add_image_fit(slide, img_path: Path, x: float, y: float, max_w: float, max_h
     cx = x + (max_w - w) / 2
     cy = y + (max_h - h) / 2
     return slide.shapes.add_picture(
-        str(img_path), Inches(cx), Inches(cy), width=Inches(w), height=Inches(h)
+        str(raster_path), Inches(cx), Inches(cy), width=Inches(w), height=Inches(h)
     )
 
 
