@@ -54,6 +54,21 @@ SUB_SUP_RE = re.compile(r"(_\{[^}]+\}|\^\{[^}]+\})")
 DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 
+def enable_cjk_line_break(paragraph) -> None:
+    """Enable OOXML East Asian kinsoku line breaking so CJK punctuation does not start a line."""
+    pPr = paragraph._p.get_or_add_pPr()
+    pPr.set("eaLnBrk", "1")
+    pPr.set("hangingPunct", "1")
+
+
+def clear_shape_shadow(shape) -> None:
+    """Suppress PowerPoint's default theme drop-shadow on geometric rules/shapes."""
+    shape.shadow.inherit = False
+    sp = shape._element
+    for ref in sp.xpath("./p:style/a:effectRef"):
+        ref.set("idx", "0")
+
+
 def set_run_fonts(run, latin: str, ea: str, baseline: int = 0) -> None:
     """Explicitly set a:latin, a:ea, and a:cs typefaces plus optional baseline offset."""
     rPr = run._r.get_or_add_rPr()
@@ -190,6 +205,7 @@ def add_textbox(
             p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
             p.alignment = align
             p.line_spacing = line_spacing
+            enable_cjk_line_break(p)
             append_formatted_text(
                 p,
                 line,
@@ -211,6 +227,7 @@ def add_rule(
     sh.fill.solid()
     sh.fill.fore_color.rgb = color
     sh.line.fill.background()
+    clear_shape_shadow(sh)
     return sh
 
 
@@ -294,11 +311,17 @@ def set_cell_borders(cell, top=None, bottom=None, left=None, right=None) -> None
         else:
             width_pt, hex_col = spec
             ln.set("w", str(int(width_pt * 12700)))
+            ln.set("cap", "flat")
+            ln.set("cmpd", "sng")
+            ln.set("algn", "ctr")
             sf = OxmlElement("a:solidFill")
             clr = OxmlElement("a:srgbClr")
             clr.set("val", hex_col)
             sf.append(clr)
             ln.append(sf)
+            dash = OxmlElement("a:prstDash")
+            dash.set("val", "solid")
+            ln.append(dash)
         tcPr.insert(0, ln)
 
 
@@ -320,6 +343,12 @@ def add_three_line_table(
     """Add a clean academic three-line table with native _{}/^{} support."""
     n_rows, n_cols = len(rows), len(rows[0])
     tbl = slide.shapes.add_table(n_rows, n_cols, Inches(x), Inches(y), Inches(w), Inches(h)).table
+    tblPr = tbl._tbl.tblPr
+    if tblPr is not None:
+        tblPr.set("firstRow", "0")
+        tblPr.set("bandRow", "0")
+        for sid in tblPr.xpath("./a:tableStyleId"):
+            sid.text = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"
     if col_widths:
         for ci, cw in enumerate(col_widths):
             tbl.columns[ci].width = Inches(cw)
@@ -343,6 +372,7 @@ def add_three_line_table(
             set_cell_borders(cell, top=top_b, bottom=bot_b, left=None, right=None)
             p = cell.text_frame.paragraphs[0]
             p.alignment = PP_ALIGN.CENTER if ci in cc else PP_ALIGN.LEFT
+            enable_cjk_line_break(p)
             col = accent if ri in hl else PALETTE_DEFAULT["dark"]
             append_formatted_text(
                 p,
@@ -400,6 +430,7 @@ def add_chrome(
         size_pt=25 * scale,
         color=PALETTE_DEFAULT["dark"],
         bold=True,
+        font_mode="serif",
         serif_font=serif_font,
         sans_font=sans_font,
     )

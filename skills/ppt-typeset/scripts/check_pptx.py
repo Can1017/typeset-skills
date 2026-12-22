@@ -52,12 +52,14 @@ def layout_checks(items, size, issue):
             issue("OUT_OF_BOUNDS", name, "error")
         if obj["kind"] == "cxnSp" or (obj["kind"] == "sp" and not obj["text"]):
             continue
-        for left, top, width, height, other in boxes:
-            ix = min(x + w, left + width) - max(x, left)
-            iy = min(y + h, top + height) - max(y, top)
-            if min(ix, iy) > 0.04 and ix * iy > 0.12 * min(w * h, width * height):
-                issue("POSSIBLE_OVERLAP", f"{other} / {name}")
-        boxes.append((x, y, w, h, name))
+        is_full_bg = obj["kind"] == "pic" and (w * h) >= 0.80 * (size[0] * size[1])
+        if not is_full_bg:
+            for left, top, width, height, other in boxes:
+                ix = min(x + w, left + width) - max(x, left)
+                iy = min(y + h, top + height) - max(y, top)
+                if min(ix, iy) > 0.04 and ix * iy > 0.12 * min(w * h, width * height):
+                    issue("POSSIBLE_OVERLAP", f"{other} / {name}")
+            boxes.append((x, y, w, h, name))
         pts = [r["size_pt"] for r in obj["runs"] if r["size_pt"]]
         if not pts:
             continue

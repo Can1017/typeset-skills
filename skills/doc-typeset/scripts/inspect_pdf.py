@@ -17,14 +17,21 @@ from typing import List
 
 
 def parse_pages(page_arg: str, total: int) -> List[int]:
-    if page_arg == "all":
-        return list(range(1, total + 1))
-    if page_arg == "auto":
+    if page_arg in ("all", "auto"):
         return list(range(1, total + 1))
     out = []
     for tok in page_arg.split(","):
         tok = tok.strip()
-        if tok.isdigit():
+        if not tok:
+            continue
+        if "-" in tok:
+            parts = tok.split("-", 1)
+            if parts[0].strip().isdigit() and parts[1].strip().isdigit():
+                lo, hi = int(parts[0].strip()), int(parts[1].strip())
+                if lo <= hi:
+                    for n in range(max(1, lo), min(total, hi) + 1):
+                        out.append(n)
+        elif tok.isdigit():
             n = int(tok)
             if 1 <= n <= total:
                 out.append(n)
@@ -341,15 +348,21 @@ def main():
         and sys.platform == "darwin"
         and shutil.which("swift") is not None
     )
+    page_arg_expanded = args.pages
+    if args.pages not in ("all", "auto") and "-" in args.pages:
+        import pymupdf
+
+        with pymupdf.open(pdf_path) as _doc:
+            page_arg_expanded = ",".join(map(str, parse_pages(args.pages, len(_doc))))
     if use_macos:
-        inspect_macos(pdf_path, out_dir, args.pages, args.scale)
+        inspect_macos(pdf_path, out_dir, page_arg_expanded, args.scale)
     else:
-        inspect_cross_platform(pdf_path, out_dir, args.pages, args.scale)
+        inspect_cross_platform(pdf_path, out_dir, page_arg_expanded, args.scale)
 
     if args.sheet:
         rendered_pages = (
-            [int(tok) for tok in args.pages.split(",") if tok.strip().isdigit()]
-            if args.pages not in ("all", "auto")
+            [int(tok) for tok in page_arg_expanded.split(",") if tok.strip().isdigit()]
+            if page_arg_expanded not in ("all", "auto")
             else None
         )
         build_contact_sheets(

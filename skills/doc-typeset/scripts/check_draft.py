@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 CITATION = re.compile(
-    r"(?<![!A-Za-z0-9_])\[(\d{1,6}(?:\s*[,，–−-]\s*\d{1,6})*)\](?![(:：])"
+    r"(?<![!A-Za-z0-9_])\[(\d{1,6}(?:\s*[,，–−-]\s*\d{1,6})*)\](?![(:])"
 )
 IMAGE = re.compile(
     r"!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+[\"'][^\"']*[\"'])?\s*\)"
@@ -68,6 +68,9 @@ def inspect(path, library_keys=None):
         mark = FENCE.match(raw)
         if mark:
             fence = (mark[1], line)
+            lang = raw[mark.end() :].strip().split(None, 1)[0].lower() if raw[mark.end() :].strip() else ""
+            if lang == "mermaid":
+                flag(line, "mermaid-raw", "检测到未渲染的 Mermaid 源码块；交付 PDF/Word 前请先渲染为 SVG/PNG 图片")
             continue
         text = re.sub(r"(`+).*?\1", " ", raw)
         text = re.sub(r"<!--.*?-->", " ", text)

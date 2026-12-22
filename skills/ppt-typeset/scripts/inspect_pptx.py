@@ -127,9 +127,28 @@ def map_pages(pages, count):
     raise ValueError(f"Cannot map {count} PDF pages to {len(pages)} slides ({len(visible)} visible)")
 
 
+def cjk_line_punct_warnings(page, slide_num: int) -> list[dict]:
+    """Detect rendered lines starting with CJK closing punctuation or ending with opening punctuation."""
+    hits = []
+    blocks = page.get_text("dict").get("blocks", [])
+    for block in blocks:
+        for line in block.get("lines", []):
+            spans = line.get("spans", [])
+            if not spans:
+                continue
+            text = "".join(s.get("text", "") for s in spans).strip()
+            if len(text) < 2 or not re.search(r"[\u3400-\u9fff]", text):
+                continue
+            if any(re.search(r"math|mono|courier|menlo|consolas", s.get("font", ""), re.I) for s in spans):
+                continue
+            if text[0] in "，。！？；：、）】》」』”’" or text[-1] in "（【《「『“‘":
+                hits.append(dict(slide=slide_num, code="CJK_LINE_PUNCT", sample=text[:24]))
+    return hits
+
+
 def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, source=None):
     out_dir.mkdir(parents=True, exist_ok=True)
-    summary = dict(slide_images=[], sheet=None, issues=[], pages_detail=[])
+    summary = dict(slide_images=[], sheet=None, issues=[], warnings=[], pages_detail=[])
     expected = {}
     if source:
         with zipfile.ZipFile(source) as z:
@@ -178,6 +197,7 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             cjk = r"[\u4e00-\u9fff]"
             if re.search(cjk, expected.get(num, "")) and not re.search(cjk, page.get_text()):
                 issue("NO_CJK_TEXT")
+            summary["warnings"].extend(cjk_line_punct_warnings(page, num))
             if make_sheet:
                 im.thumbnail((cw - 18, ch - 30))
                 x, y = i % c * cw + 9, i // c * ch + 24
@@ -284,6 +304,8 @@ def main() -> int:
     ) as exc:
         ap.error(str(exc))
     print(f"Rendered {res['pages']} slide(s) via {res['engine']} -> {args.out_dir}")
+    for warn in res.get("warnings", []):
+        print(f"  [WARNING] Slide {warn['slide']:2d} ({warn['code']}): {warn['sample']}")
     for issue in res["issues"] + res["changes"]:
         print(issue)
     return 2 if res["issues"] or any(c["unexpected"] for c in res["changes"]) else 0

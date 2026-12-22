@@ -77,6 +77,23 @@ TODO [23]
     run(
         CHECK, "--strict", "--bibliography", EX / "sample.bib", *sorted(EX.glob("*.md"))
     )
+    # Full-width Chinese colon after a numeric citation (e.g. [1]：) must be recognized as a citation,
+    # and raw mermaid code fences must be flagged before PDF/Word delivery.
+    cjk_cite = root / "cjk_cite.md"
+    cjk_cite.write_text(
+        "# 概述\n\n经典策略 [1]：先近似后回退。\n\n```mermaid\ngraph LR\n  A --> B\n```\n\n# 参考文献\n\n[1] Ziv 1991.\n",
+        encoding="utf-8",
+    )
+    res_cjk = run(CHECK, cjk_cite, "--strict", "--json", ok=False)
+    cjk_issues = json.loads(res_cjk.stdout)[0]["issues"]
+    codes = [x["code"] for x in cjk_issues]
+    assert "ref-unused" not in codes, cjk_issues
+    assert "mermaid-raw" in codes, cjk_issues
+    # inspect_pdf.parse_pages supports ranges like 1-3,5
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import inspect_pdf
+
+    assert inspect_pdf.parse_pages("1-3,5,2-4", 6) == [1, 2, 3, 4, 5]
 
 
 def test_short(root):

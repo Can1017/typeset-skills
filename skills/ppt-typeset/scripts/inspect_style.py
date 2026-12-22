@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -161,7 +162,13 @@ def main() -> int:
     )
     ap.add_argument("pptx", type=Path, help="Input .pptx file")
     ap.add_argument("--slides", default="all", help="Slide numbers, e.g. '1,2', '1-3', or 'all'")
-    ap.add_argument("--json", type=Path, default=None, help="Optional output JSON path")
+    ap.add_argument(
+        "--json",
+        nargs="?",
+        const="-",
+        default=None,
+        help="Output JSON to stdout (bare --json / --json -) or write to a .json file path",
+    )
     ap.add_argument("--include-notes", action="store_true", help="Include private notes in JSON")
     args = ap.parse_args()
 
@@ -172,14 +179,17 @@ def main() -> int:
     from deck import guard
 
     try:
-        if args.json:
-            guard(args.json, ".json", args.pptx)
+        json_out = None if args.json in (None, "-") else Path(args.json)
+        if json_out is not None:
+            guard(json_out, ".json", args.pptx)
         rep = inspect_slides(args.pptx, args.slides, include_notes=args.include_notes)
     except (ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, OSError) as exc:
         ap.error(str(exc))
-    if args.json:
-        write_json(args.json, rep, args.pptx)
-        print(f"Wrote style inspection JSON: {args.json}")
+    if args.json == "-":
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    elif json_out is not None:
+        write_json(json_out, rep, args.pptx)
+        print(f"Wrote style inspection JSON: {json_out}")
     else:
         for snum, elems in rep["slides"].items():
             print(f"=== Slide {snum} ===")

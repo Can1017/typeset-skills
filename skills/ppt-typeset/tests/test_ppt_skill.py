@@ -158,9 +158,73 @@ def test_render_preview_if_engine_available():
             assert "设计原则" in "".join(pdf[1].get_text().split())
 
 
+def test_editorial_defaults_bg_overlap_and_json_stdout():
+    import xml.etree.ElementTree as ET
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        out_pptx = td_p / "editorial.pptx"
+        bg_img = td_p / "cover_bg.png"
+        Image.new("RGB", (1920, 1080), (120, 10, 14)).save(bg_img)
+
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+        s1 = prs.slides.add_slide(prs.slide_layouts[6])
+        # Full-bleed cover background photo should not trigger POSSIBLE_OVERLAP with foreground text
+        s1.shapes.add_picture(str(bg_img), Inches(0), Inches(0), width=Inches(13.333), height=Inches(7.5))
+        kit.add_textbox(s1, 0.8, 2.0, 9.0, 1.0, "封面主标题", size_pt=36, bold=True, font_mode="serif")
+        kit.add_notes(s1, "封面讲 10 秒。")
+
+        s2 = prs.slides.add_slide(prs.slide_layouts[6])
+        kit.add_chrome(s2, "01 · 章节", "衬线主标题测试", "02")
+        rule = kit.add_rule(s2, 0.65, 2.0, 5.0)
+        tbl = kit.add_three_line_table(s2, 0.65, 2.4, 5.0, 1.5, [["列一", "列二"], ["甲", "乙"]])
+        kit.add_notes(s2, "正文讲 20 秒。")
+
+        # Verify rule shadow suppressed & table uses No Style, No Grid
+        eff_refs = rule._element.xpath("./p:style/a:effectRef")
+        assert all(ref.get("idx") == "0" for ref in eff_refs)
+        sid = tbl._tbl.tblPr.xpath("./a:tableStyleId")
+        assert sid and sid[0].text == "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"
+
+        prs.save(str(out_pptx))
+
+        # Check XML: add_chrome title uses serif (latin == ea == Source Han Serif SC) & eaLnBrk="1"
+        with ZipFile(out_pptx) as z:
+            s2_xml = z.read("ppt/slides/slide2.xml").decode("utf-8")
+            assert 'eaLnBrk="1"' in s2_xml
+            root = ET.fromstring(s2_xml)
+            ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+            title_runs = [
+                r for r in root.findall(".//a:r", ns) if (r.findtext("a:t", "", ns) or "") == "衬线主标题测试"
+            ]
+            assert len(title_runs) == 1
+            rPr = title_runs[0].find("a:rPr", ns)
+            assert rPr.find("a:latin", ns).get("typeface") == kit.DEFAULT_SERIF
+            assert rPr.find("a:ea", ns).get("typeface") == kit.DEFAULT_SERIF
+
+        # Audit should report 0 errors and 0 warnings (no full-bleed cover overlap false positive)
+        rep = check_pptx.audit_pptx(out_pptx, forbid_fonts={"Georgia", "Calibri"})
+        assert rep["errors"] == 0, rep["issues"]
+        assert rep["warnings"] == 0, rep["issues"]
+
+        # inspect_style.py --include-notes --json (bare flag) outputs valid JSON to stdout
+        res = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "inspect_style.py"), str(out_pptx), "--include-notes", "--json"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        parsed = json.loads(res.stdout)
+        assert parsed["total_slides"] == 2
+        assert "封面讲 10 秒" in parsed["order"][0]["notes"]
+
+
 if __name__ == "__main__":
     test_demo_deck_passes_strict_audit()
     test_audit_catches_font_math_cliche_and_missing_notes()
     test_inspect_style_and_extract_template()
     test_render_preview_if_engine_available()
+    test_editorial_defaults_bg_overlap_and_json_stdout()
     print("All ppt-typeset tests passed.")
