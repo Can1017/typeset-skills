@@ -132,3 +132,7 @@ uv run scripts/inspect_pdf.py new.pdf --baseline old.pdf --report check.json --o
 ```
 
 `visual_changes` 列出新增、删除、尺寸变化和像素有差异的物理页。像素范围按 72 dpi 计算，原点在左上角。正常修订也会产生变化，因此视觉差异本身不会触发 `--strict`。三线表的相邻列疑似叠字会触发复核。无框表、跨列合并、数学公式和复杂底图仍应目视确认。
+
+## 从文档制作汇报
+
+另装 [ppt-typeset](../ppt-typeset/README.md) 后，在其目录执行 `uv run scripts/build_slides.py /abs/report.docx --seconds 360 -o /abs/talk.pptx`。也可直接使用 Markdown 原稿。保留讲稿文件以检查原文出处，随后在目标引擎中检查版面。

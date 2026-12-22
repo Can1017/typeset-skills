@@ -1,51 +1,72 @@
 # ppt-typeset
 
-> 本技能隶属于 [typeset-skills](../../README.md) 仓库，可独立下载使用，也可与姊妹技能 [doc-typeset](../doc-typeset/README.md) 一同安装。
+用中文或中英混排的材料制作可编辑的 PowerPoint。既可以从原文生成汇报初稿，也可以套用母版、局部改稿，或只检查已有文件。工具在本机运行。演示稿、备份、讲稿和导图由你保管。
 
-面向中文与中英双语的 **可编辑 PPT（`.pptx`）制作与验收工具**：用代码构建原生可编辑、低字密、无 AI 模板味的学术/技术演示文稿，配套模板素材抽取、用户手改样式反推、OOXML 字体/排版体检与 PowerPoint / LibreOffice 视觉渲染验收闭环。
+[AI 执行手册](SKILL.md) · [输入与功能边界](references/workflows.md) · [版式指南](references/design_and_layout.md) · [合集安装说明](../../README.md)
 
----
+## 先看成品
 
-## 核心特性
+下图由 macOS 上的 Microsoft PowerPoint 打开 [三页示例](examples/demo_deck.py) 后导出。第三页的表格可以逐格改，柱状图可以在 PowerPoint 中选择「编辑数据」。数字均为演示数据。
 
-- **杜绝中文字体回退**：底层原语库 `scripts/ppt_kit.py` 自动同步写入 OOXML `a:latin` 与 `a:ea`，解决 PowerPoint 中思源宋体 / 思源黑体回退为 Georgia / Arial 的常见陷阱。
-- **反 AI 模板味版式库**：默认摒弃“左彩色竖线 + 灰底圆角框”堆砌，内置开放留白、细分隔线、学术三线表、无框编号条目、顶部指标条与原生上下标（`_{sub}` / `^{sup}`）。
-- **模板素材轻借用**：`extract_template.py` 一键解包现有校内/企业 `.pptx` 模板的媒体文件并拼图预览，支持自动白底透明化、水印去灰边与封面渐变遮罩合成。
-- **保留用户手改的增量修订**：`inspect_style.py` 可直接读取用户手动微调后的页面 XML（字体、字号、坐标、配色），配合就地更新模式保留手改页不动、仅同步修订后续页面。
-- **双保险质量验收**：
-  - `check_pptx.py`：静态审计 `a:latin`/`a:ea` 字体一致性、裸下划线公式、单页字数密度、占位符残留、常见 AI 套话与演讲者备注；
-  - `inspect_pptx.py`：调用 macOS 本机 **Microsoft PowerPoint** 或跨平台 **LibreOffice** 导出 PDF，并自动拼接低分辨率缩略图网格供目视复核。
+![PowerPoint 实测，含封面、双栏和可编辑图表](docs/powerpoint.jpg)
 
----
-
-## 快速开始
-
-依赖 [uv](https://docs.astral.sh/uv/)（自动按脚本头管理 `python-pptx`、`matplotlib`、`pillow`、`pymupdf` 依赖）；视觉渲染验收在 macOS 优先使用本机 **Microsoft PowerPoint**，Linux/无 Office 环境自动回退至 **LibreOffice**。
+安装 [uv](https://docs.astral.sh/uv/)，在本目录运行。脚本自动准备 Python 依赖。预览需要本机 PowerPoint（macOS）或 LibreOffice Impress，以及可用中文字体。新建与修订均使用新的文件名。
 
 ```bash
-# 1. 试跑内置 3 页学术演示样板并完成体检与渲染预览
-cd skills/ppt-typeset
 uv run examples/demo_deck.py -o out/demo.pptx
-uv run scripts/check_pptx.py out/demo.pptx --strict
-uv run scripts/inspect_pptx.py out/demo.pptx --out-dir out/preview --sheet
-
-# 2. 单独安装本技能为 AI Agent Skill（重启会话后调用 /ppt-typeset）
-bash ../../install.sh ppt-typeset
-# 或使用 skills CLI 单独拉取：
-# npx skills add Can1017/typeset-skills --skill ppt-typeset
+uv run scripts/check_pptx.py out/demo.pptx --delivery --report out/check.json
+uv run scripts/inspect_pptx.py out/demo.pptx --sheet --out-dir out/preview
 ```
 
----
+## 从文档到汇报
 
-## 工具清单
+让助手制作时，可以直接说「用这份讲义做 6 分钟课堂汇报，保留原表，标明出处，讲稿放在备注里」。没指定风格时使用学术版。可提供实际的 PPTX 或 POTX 模板。
 
-| 文件 | 作用 |
-|---|---|
-| [SKILL.md](SKILL.md) | AI 执行手册：大纲前置确认、反 AI 版式铁律、执行闭环与交付规范 |
-| `scripts/ppt_kit.py` | 可复用 Python 排版原语库（双字段字体、原生上下标、三线表、开放编号、图像净化、matplotlib 中文字体配置） |
-| `scripts/extract_template.py` | 解包外部 `.pptx` 模板素材、输出拼图并支持白底透明/水印去灰边处理 |
-| `scripts/inspect_style.py` | 读取已有 `.pptx` 指定页的 XML 字体、字号、颜色与精确坐标（支持导出 JSON） |
-| `scripts/check_pptx.py` | `.pptx` 静态体检器（字体双字段一致性、禁用字体、裸下划线公式、字密、占位符、AI 腔、演讲者备注） |
-| `scripts/inspect_pptx.py` | 调用 PowerPoint / LibreOffice 导出 PDF 并渲染逐页 PNG 与缩略图拼图 |
-| [references/design_and_layout.md](references/design_and_layout.md) | 演示文稿叙事节奏、开放式版式选型与中文去 AI 腔规范 |
-| [references/pptx_cn_pitfalls.md](references/pptx_cn_pitfalls.md) | PowerPoint 中文字体、matplotlib 数学公式与增量修订排错手册 |
+```bash
+uv run scripts/build_slides.py examples/brief.md --seconds 90 -o out/talk.pptx
+uv run scripts/build_slides.py examples/brief.md --seconds 90 --compare -o out/choices
+uv run scripts/extract_template.py school.pptx --out-dir out/assets --sheet
+uv run scripts/build_slides.py report.docx --template school.pptx --layout 1:2 -o out/report.pptx
+```
+
+`--compare` 用同一份[虚构的图书馆观察记录](examples/brief.md)试排三版。下图均为 PowerPoint 实测。每版有独立文稿、逐页图和讲稿，建议先看图再决定。
+
+**学术版**保留章节标记和资料出处。
+
+![学术版](docs/academic.jpg)
+
+**商务版**把表格移到左侧，标题突出观察结果。
+
+![商务版](docs/business.jpg)
+
+**技术版**用编号区分步骤。
+
+![技术版](docs/technical.jpg)
+
+命令按段落或页面抽取原句，生成供编辑的初稿。请核对 `.script.json` 中的摘录、页码、表格、讲稿、建议秒数与备选提问。PDF 中的图表以源页图保留，不推测原数据。脚本不会替你判断因果关系或资料可信度。
+
+## 局部改稿并比较
+
+例如保留第 1、3 页，只修改第 2 页标题。先生成上面的三页示例，再运行以下命令。
+
+```bash
+uv run scripts/inspect_style.py out/demo.pptx --slides 1-3 --json out/style.json
+printf '%s\n' '{"2":{"开放式双栏排版示例":"双栏如何安排阅读顺序"}}' > out/edits.json
+uv run scripts/revise.py out/demo.pptx --edits out/edits.json --keep 1,3 -o out/v2.pptx
+uv run scripts/check_pptx.py out/v2.pptx --delivery
+```
+
+输出包括原稿备份、变更清单、修改前后对照图和新稿。只允许唯一匹配的段内文字替换，未指定的页默认锁定。若保留页有意外变化则停止发布新稿。需要重新设计整页时请看[增量修订说明](references/pptx_cn_pitfalls.md#增量更新工作流)。
+
+## 验收与环境
+
+- `--strict` 保留原有行为，遇到错误返回非零。`--delivery` 遇到警告也返回非零。重叠、溢出和孤行是估计值，需对照实际渲染判断。
+- 在 Mac 上使用专用缓存目录并预建目标 PDF，减少 Office 逐文件授权。每次使用唯一名称，清理仅针对本次副本。首次自动化授权仍由系统决定。无需授予全磁盘访问权限。无人值守预览可加 `--engine libreoffice`。
+- 静态检查不证明真实字体可用。逐页复看拼图与大图，改后重新导出。以本次 `render.json` 的清单为准，优先使用新的输出目录。
+- [模板和原生图表接口](references/workflows.md) · [中文字体与图片处理](references/pptx_cn_pitfalls.md)
+
+运行完整回归，需安装 LibreOffice 和中日韩字体才能覆盖其导出测试。
+
+```bash
+uv run --with python-pptx --with python-docx --with pillow --with pymupdf --with pytest python -m pytest -q tests
+```

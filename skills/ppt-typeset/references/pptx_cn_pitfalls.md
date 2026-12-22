@@ -10,7 +10,7 @@
 - 中文标题与眉标：`a:latin`、`a:ea` 均写入 `"Source Han Serif SC"`（或用户指定衬线体）；
 - 中文正文、子标题、混排术语：`a:latin`、`a:ea` 均写入 `"Source Han Sans SC"`（或用户指定无衬线体）；
 - 仅在纯数字、序号（`01`、`2026`、`861×`）与页码上使用 `font_mode="num"`（`a:latin="Arial"`）。
-- 交付前运行 `uv run scripts/check_pptx.py deck.pptx --strict`，会自动检出所有 `CJK_LATIN_MISMATCH` 与禁用回退字体。
+- 交付前运行 `uv run scripts/check_pptx.py deck.pptx --strict`，会检查显式 `CJK_LATIN_MISMATCH` 与禁用回退字体。
 
 ## 2. 模板素材轻借用与图像净化
 
@@ -27,14 +27,6 @@
 
 ## 4. 增量更新工作流（保护用户手工编辑）
 
-当用户反馈“我手动修改了第 1、2 页，后续页请参考第 2 页的字体和位置调整”时：
+先用 `inspect_style.py` 读取页序与手改样式，文字微调优先使用 [revise.py](workflows.md#保留页和视觉比较)。不要在唯一原稿上调用保存。
 
-1. **先备份原文件**到临时/工作目录，绝不在无备份情况下覆写用户手改稿；
-2. **反推参考样式**：
-   ```bash
-   uv run scripts/inspect_style.py /abs/user.pptx --slides 1,2 --json /abs/ref_style.json
-   ```
-   核对参考页的 `a:latin` / `a:ea`、字号、粗细与页眉 `x, y` 坐标；
-3. **就地加载与局部重建**：
-   用 `Presentation(backup_path)` 加载原稿，完全不动保留页（如 `prs.slides[0]`），对微调页仅删除/修改指定元素，对需要重建的后续页调用 `ppt_kit.clear_slide_shapes(slide)` 后按新规范写入；
-4. **双验收**：运行 `check_pptx.py --strict` 与 `inspect_pptx.py --sheet`，确认保留页完好且全套页面风格一致。
+需要完整重建某页时，先备份。在独立副本里调用 `ppt_kit.clear_slide_shapes(slide)`，默认清除形状、过渡、动画、旧备注和无用关系。只保留版式和仍由页面引用的资源，共享图片仍可供其他页使用。若旧备注应保留，用 `keep_notes=True`。重建后补全备注，再用 `inspect_pptx.py --baseline` 检查保留页。公开前复查母版和备注，清空形状不能代替整个文件的隐私检查。

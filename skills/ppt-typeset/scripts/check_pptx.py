@@ -16,22 +16,98 @@ Static quality audit for Chinese / bilingual .pptx decks:
 from __future__ import annotations
 
 import argparse
-import json
+import math
 import re
 import sys
-import zipfile
+import unicodedata
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter
 from pathlib import Path
 
-NS = {
-    "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
-    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
-}
+from deck import NS, PRES, index, notes, relationships, text_of, write_json
+from inspect_style import inspect_slides
 
-CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-RAW_MATH_RE = re.compile(r"(?:\b[A-Za-z]_(?:\{[A-Za-z0-9,]+\}|[A-Za-z0-9]{1,3})\b|\b[A-Za-z0-9]+\^(?:\{[^}]+\}|-?\d+))")
-PLACEHOLDER_RE = re.compile(r"(?:点击此处输入|输入标题文本|\bTODO\b|\bTBD\b|\bFIXME\b|\{\{[^}]+\}\})")
+CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+RAW_MATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:[A-Za-z]_(?:\{[^}\n]+\}|[A-Za-z0-9]{1,3}(?![A-Za-z_0-9]))|[A-Za-z0-9]+\^(?:\{[^}\n]+\}|-?\d+))"
+)
+PLACEHOLDER_RE = re.compile(
+    r"点击此处输入|输入标题文本|(?<![A-Za-z0-9_])(?:TODO|TBD|FIXME)(?![A-Za-z0-9_])|\{\{[^}]+\}\}"
+)
+DURATION = re.compile(r"(?:\d+|[一二三四五六七八九十百两]+)\s*(?:秒|分钟|min\b|s\b)|\d+:\d{2}")
+
+
+def layout_checks(items, size, issue):
+    boxes = []
+    for obj in items:
+        box = obj["bbox_in"]
+        if not box:
+            continue
+        x, y, w, h = (box[k] for k in "xywh")
+        name = obj["group"] + obj["name"]
+        if min(x, y, size[0] - x - w, size[1] - y - h) < -0.01:
+            issue("OUT_OF_BOUNDS", name, "error")
+        if obj["kind"] == "cxnSp" or (obj["kind"] == "sp" and not obj["text"]):
+            continue
+        for left, top, width, height, other in boxes:
+            ix = min(x + w, left + width) - max(x, left)
+            iy = min(y + h, top + height) - max(y, top)
+            if min(ix, iy) > 0.04 and ix * iy > 0.12 * min(w * h, width * height):
+                issue("POSSIBLE_OVERLAP", f"{other} / {name}")
+        boxes.append((x, y, w, h, name))
+        pts = [r["size_pt"] for r in obj["runs"] if r["size_pt"]]
+        if not pts:
+            continue
+        if min(pts) < (7 if y > size[1] * 0.9 else 10):
+            issue("SMALL_TEXT", name)
+        if obj["kind"] != "sp" or not obj["text"]:
+            continue
+        font = max(pts)
+        capacity = max(1, w * 72 / font)
+        lines = 0
+        orphan = False
+        for line in obj["text"].splitlines():
+            length = sum(1 if unicodedata.east_asian_width(t) in "WF" else 0.52 for t in line)
+            lines += max(1, math.ceil(length / capacity))
+            if (length > capacity and 0 < length % capacity <= 1 and CJK_RE.search(line)) or (
+                len(line.strip()) == 1 and len(obj["text"]) >= 4
+            ):
+                orphan = True
+        if orphan:
+            issue("POSSIBLE_ORPHAN", name)
+        if lines * font > h * 72 * 1.05:
+            issue("POSSIBLE_OVERFLOW", name)
+
+
+def unused_media(z):
+    pending = [PRES]
+    seen = set()
+    while pending:
+        part = pending.pop()
+        if part in seen:
+            continue
+        seen.add(part)
+        rels = relationships(z, part)
+        if not rels:
+            continue
+        live = None
+        if part.endswith(".xml"):
+            live = {
+                v
+                for el in ET.fromstring(z.read(part)).iter()
+                for k, v in el.attrib.items()
+                if k.startswith("{%s}" % NS["r"])
+            }
+        for rid, (kind, target) in rels.items():
+            if live is not None and target.startswith("ppt/media/") and rid not in live:
+                continue
+            pending.append(target)
+    return sorted(
+        n for n in z.namelist() if n.startswith("ppt/media/") and n not in seen and not n.endswith("/")
+    )
+
+
 AI_CLICHES = (
     "痛点直击",
     "破局之道",
@@ -56,139 +132,148 @@ def audit_pptx(
     slides_summary: list[dict] = []
 
     with zipfile.ZipFile(pptx_path) as z:
-        names = set(z.namelist())
-        slide_files = sorted(
-            [n for n in names if n.startswith("ppt/slides/slide") and n.endswith(".xml")],
-            key=lambda s: int(Path(s).stem.replace("slide", "")),
-        )
+        wh, pages = index(z)
+        style = inspect_slides(pptx_path)
+        unused = unused_media(z)
+        if unused:
+            issues.append(
+                dict(slide=0, code="UNUSED_MEDIA", severity="warning", message=", ".join(unused))
+            )
+        for page in pages:
+            idx, sf = page["slide"], page["part"]
 
-        for idx, sf in enumerate(slide_files, start=1):
+            def issue(code, message, severity="warning"):
+                issues.append(dict(slide=idx, code=code, message=message, severity=severity))
+
+            items = style["slides"][str(idx)]
+            layout_checks(items, wh, issue)
             root = ET.fromstring(z.read(sf))
-            lat_c: Counter[str] = Counter()
-            ea_c: Counter[str] = Counter()
-            all_text_parts: list[str] = []
-            cjk_mismatch_samples: list[str] = []
-            forbidden_hits: list[str] = []
-
-            for r in root.findall(".//a:r", NS):
-                t_el = r.find("a:t", NS)
-                txt = t_el.text if (t_el is not None and t_el.text) else ""
-                if not txt.strip():
-                    continue
-                all_text_parts.append(txt)
-                rPr = r.find("a:rPr", NS)
-                lat = None
-                ea = None
-                if rPr is not None:
-                    le = rPr.find("a:latin", NS)
-                    ee = rPr.find("a:ea", NS)
-                    lat = le.attrib.get("typeface") if le is not None else None
-                    ea = ee.attrib.get("typeface") if ee is not None else None
-                lat_c[lat or "<unset>"] += 1
-                ea_c[ea or "<unset>"] += 1
-
-                if lat and lat in forbid_fonts:
-                    forbidden_hits.append(f"latin={lat} ('{txt[:16]}')")
-                if ea and ea in forbid_fonts:
-                    forbidden_hits.append(f"ea={ea} ('{txt[:16]}')")
-
-                # Critical PowerPoint CJK rule: runs containing CJK characters should have latin == ea
-                if CJK_RE.search(txt) and lat and ea and lat != ea:
-                    cjk_mismatch_samples.append(f"'{txt[:18]}' (latin={lat}, ea={ea})")
-
-            full_text = " ".join(all_text_parts)
+            lat_c, ea_c = Counter(), Counter()
+            cjk_mismatch_samples = []
+            forbidden_hits = []
+            missing = []
+            inherited = 0
+            for obj in items:
+                for r in obj["runs"]:
+                    txt, lat, ea = r["text"], r["latin"], r["ea"]
+                    if not txt.strip():
+                        continue
+                    lat_c[lat or "<unset>"] += 1
+                    ea_c[ea or "<unset>"] += 1
+                    forbidden_hits.extend(f for f in (lat, ea) if f in forbid_fonts)
+                    if CJK_RE.search(txt):
+                        if lat and ea and not lat.startswith("+") and not ea.startswith("+"):
+                            if lat != ea:
+                                cjk_mismatch_samples.append(f"{txt[:18]} ({lat} / {ea})")
+                        elif (
+                            obj["placeholder"]
+                            and obj["placeholder"]["theme"]
+                            and (not lat or lat.startswith("+"))
+                            and (not ea or ea.startswith("+"))
+                        ):
+                            inherited += 1
+                        else:
+                            missing.append(txt[:16])
+            if missing:
+                issue("CJK_FONT_UNRESOLVED", f"Verify inherited or incomplete CJK fonts: {missing[:3]}")
+            full_text = text_of(root)
             visible_chars = len(re.sub(r"\s+", "", full_text))
 
             if forbidden_hits:
-                issues.append({
-                    "slide": idx,
-                    "severity": "error",
-                    "code": "FORBIDDEN_FONT",
-                    "message": f"Found forbidden font(s): {', '.join(forbidden_hits[:4])}",
-                })
+                issues.append(
+                    {
+                        "slide": idx,
+                        "severity": "error",
+                        "code": "FORBIDDEN_FONT",
+                        "message": f"Found forbidden font(s): {', '.join(forbidden_hits[:4])}",
+                    }
+                )
 
             if cjk_mismatch_samples:
-                issues.append({
-                    "slide": idx,
-                    "severity": "error",
-                    "code": "CJK_LATIN_MISMATCH",
-                    "message": (
-                        f"{len(cjk_mismatch_samples)} CJK run(s) have a:latin != a:ea "
-                        f"(PowerPoint may fall back to Latin font): {cjk_mismatch_samples[0]}"
-                    ),
-                })
+                issues.append(
+                    {
+                        "slide": idx,
+                        "severity": "error",
+                        "code": "CJK_LATIN_MISMATCH",
+                        "message": (
+                            f"{len(cjk_mismatch_samples)} CJK run(s) have a:latin != a:ea "
+                            f"(PowerPoint may fall back to Latin font): {cjk_mismatch_samples[0]}"
+                        ),
+                    }
+                )
 
             raw_math = RAW_MATH_RE.findall(full_text)
             if raw_math:
-                issues.append({
-                    "slide": idx,
-                    "severity": "error",
-                    "code": "RAW_MATH_MARKUP",
-                    "message": f"Unformatted subscript/superscript markup in visible text: {', '.join(sorted(set(raw_math))[:5])}",
-                })
+                issues.append(
+                    {
+                        "slide": idx,
+                        "severity": "error",
+                        "code": "RAW_MATH_MARKUP",
+                        "message": f"Unformatted subscript/superscript markup in visible text: {', '.join(sorted(set(raw_math))[:5])}",
+                    }
+                )
 
             ph = PLACEHOLDER_RE.findall(full_text)
             if ph:
-                issues.append({
-                    "slide": idx,
-                    "severity": "warning",
-                    "code": "PLACEHOLDER_TEXT",
-                    "message": f"Leftover placeholder text detected: {', '.join(sorted(set(ph))[:4])}",
-                })
+                issues.append(
+                    {
+                        "slide": idx,
+                        "severity": "warning",
+                        "code": "PLACEHOLDER_TEXT",
+                        "message": f"Leftover placeholder text detected: {', '.join(sorted(set(ph))[:4])}",
+                    }
+                )
 
             cliche_hits = [c for c in AI_CLICHES if c in full_text]
             if cliche_hits:
-                issues.append({
-                    "slide": idx,
-                    "severity": "warning",
-                    "code": "AI_CLICHE",
-                    "message": f"Avoid templated buzzwords: {', '.join(cliche_hits)}",
-                })
+                issues.append(
+                    {
+                        "slide": idx,
+                        "severity": "warning",
+                        "code": "AI_CLICHE",
+                        "message": f"Avoid templated buzzwords: {', '.join(cliche_hits)}",
+                    }
+                )
 
             if visible_chars > max_chars_per_slide:
-                issues.append({
-                    "slide": idx,
-                    "severity": "warning",
-                    "code": "HIGH_TEXT_DENSITY",
-                    "message": f"Slide has {visible_chars} visible chars (recommended <= {max_chars_per_slide}).",
-                })
+                issues.append(
+                    {
+                        "slide": idx,
+                        "severity": "warning",
+                        "code": "HIGH_TEXT_DENSITY",
+                        "message": f"Slide has {visible_chars} visible chars (recommended <= {max_chars_per_slide}).",
+                    }
+                )
 
-            # Check speaker notes via slide rels
-            has_notes = False
-            rels_path = f"ppt/slides/_rels/slide{idx}.xml.rels"
-            if rels_path in names:
-                rroot = ET.fromstring(z.read(rels_path))
-                for rel in rroot:
-                    if "notesSlide" in rel.attrib.get("Type", ""):
-                        target = rel.attrib["Target"].replace("../", "ppt/")
-                        if target in names:
-                            nroot = ET.fromstring(z.read(target))
-                            ntxt = "".join(
-                                el.text for el in nroot.findall(".//a:t", NS) if el.text
-                            ).strip()
-                            # Ignore bare slide-number placeholder in notes
-                            if len(re.sub(r"\d+", "", ntxt).strip()) >= 8:
-                                has_notes = True
-            if require_notes and not has_notes:
-                issues.append({
-                    "slide": idx,
-                    "severity": "warning",
-                    "code": "MISSING_NOTES",
-                    "message": "Slide has no speaker notes.",
-                })
-
-            slides_summary.append({
-                "slide": idx,
-                "visible_chars": visible_chars,
-                "has_notes": has_notes,
-                "latin_fonts": dict(lat_c),
-                "ea_fonts": dict(ea_c),
-            })
+            body = notes(z, sf)
+            has_notes = bool(body)
+            timed = bool(DURATION.search(body))
+            if require_notes:
+                if not body:
+                    issue("MISSING_NOTES", "Slide has no speaker notes.")
+                else:
+                    if len(re.sub(r"\s+", "", body)) < 5:
+                        issue("SHORT_NOTES", "Review brief speaker notes.")
+                    if not timed:
+                        issue("MISSING_DURATION", "Add suggested speaking time.")
+            slides_summary.append(
+                {
+                    **page,
+                    "timed": timed,
+                    "notes_chars": len(body),
+                    "inherited_cjk_runs": inherited,
+                    "visible_chars": visible_chars,
+                    "has_notes": has_notes,
+                    "latin_fonts": dict(lat_c),
+                    "ea_fonts": dict(ea_c),
+                }
+            )
 
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] == "warning"]
     return {
         "source": str(pptx_path),
+        "unused_media": unused,
         "total_slides": len(slides_summary),
         "errors": len(errors),
         "warnings": len(warnings),
@@ -198,11 +283,18 @@ def audit_pptx(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Audit .pptx fonts, raw math, text density, and speaker notes.")
+    ap = argparse.ArgumentParser(
+        description="Audit .pptx fonts, raw math, text density, and speaker notes."
+    )
     ap.add_argument("pptx", type=Path, help="Input .pptx file")
-    ap.add_argument("--forbid-fonts", default="Georgia,Calibri", help="Comma-separated forbidden fallback fonts")
-    ap.add_argument("--max-chars", type=int, default=340, help="Warn if a slide exceeds this many visible chars")
+    ap.add_argument(
+        "--forbid-fonts", default="Georgia,Calibri", help="Comma-separated forbidden fallback fonts"
+    )
+    ap.add_argument(
+        "--max-chars", type=int, default=340, help="Warn if a slide exceeds this many visible chars"
+    )
     ap.add_argument("--no-notes-check", action="store_true", help="Skip speaker notes check")
+    ap.add_argument("--delivery", action="store_true", help="Fail on errors and review warnings")
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if any error is found")
     ap.add_argument("--report", type=Path, default=None, help="Optional JSON report path")
     args = ap.parse_args()
@@ -212,22 +304,22 @@ def main() -> int:
         return 1
 
     forbid = {f.strip() for f in args.forbid_fonts.split(",") if f.strip()}
-    rep = audit_pptx(
-        args.pptx,
-        forbid_fonts=forbid,
-        max_chars_per_slide=args.max_chars,
-        require_notes=not args.no_notes_check,
+    try:
+        rep = audit_pptx(args.pptx, forbid, args.max_chars, not args.no_notes_check)
+        if args.report:
+            write_json(args.report, rep, args.pptx)
+    except (ValueError, KeyError, OSError, ET.ParseError, zipfile.BadZipFile) as exc:
+        ap.error(str(exc))
+
+    print(
+        f"Audited {rep['total_slides']} slide(s): {rep['errors']} error(s), {rep['warnings']} warning(s)."
     )
-
-    if args.report:
-        args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    print(f"Audited {rep['total_slides']} slide(s): {rep['errors']} error(s), {rep['warnings']} warning(s).")
     for item in rep["issues"]:
-        print(f"  [{item['severity'].upper():7s}] Slide {item['slide']:2d} ({item['code']}): {item['message']}")
+        print(
+            f"  [{item['severity'].upper():7s}] Slide {item['slide']:2d} ({item['code']}): {item['message']}"
+        )
 
-    if args.strict and rep["errors"] > 0:
+    if (args.delivery and (rep["errors"] or rep["warnings"])) or (args.strict and rep["errors"]):
         return 2
     return 0
 

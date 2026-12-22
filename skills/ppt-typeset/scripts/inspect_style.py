@@ -8,96 +8,133 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
-NS = {
-    "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
-    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
-}
+from deck import NS, box, catalog, index, parse_slide_list, related, text_of, write_json
 
 
-def parse_slide_list(spec: str, total: int) -> list[int]:
-    if spec.strip().lower() == "all":
-        return list(range(1, total + 1))
-    out: list[int] = []
-    for tok in spec.split(","):
-        tok = tok.strip()
-        if "-" in tok:
-            a, b = tok.split("-", 1)
-            out.extend(range(max(1, int(a)), min(total, int(b)) + 1))
-        elif tok.isdigit():
-            n = int(tok)
-            if 1 <= n <= total:
-                out.append(n)
-    return sorted(set(out))
-
-
-def inspect_slides(pptx_path: Path, slide_spec: str = "all") -> dict:
-    with zipfile.ZipFile(pptx_path) as z:
-        slide_files = sorted(
-            [n for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")],
-            key=lambda s: int(Path(s).stem.replace("slide", "")),
+def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
+    for idx, el in enumerate(tree):
+        tag = el.tag.split("}")[-1]
+        if tag not in ("sp", "pic", "graphicFrame", "grpSp", "cxnSp"):
+            continue
+        nv = el.find("./*/p:cNvPr", NS)
+        name = nv.get("name", "") if nv is not None else ""
+        rect = box(el, transform)
+        if tag == "grpSp":
+            xf = el.find("p:grpSpPr/a:xfrm", NS)
+            tr = transform
+            if xf is not None and rect:
+                off, ext = xf.find("a:chOff", NS), xf.find("a:chExt", NS)
+                if off is not None and ext is not None and int(ext.get("cx")) and int(ext.get("cy")):
+                    sx, sy = (
+                        rect["w"] * 914400 / int(ext.get("cx")),
+                        rect["h"] * 914400 / int(ext.get("cy")),
+                    )
+                    tr = (
+                        sx,
+                        sy,
+                        rect["x"] * 914400 - sx * int(off.get("x")),
+                        rect["y"] * 914400 - sy * int(off.get("y")),
+                    )
+            yield from elements(el, tr, group + name + "/", placeholders)
+            continue
+        ph = el.find("./*/p:nvPr/p:ph", NS)
+        ref = (placeholders or {}).get(int(ph.get("idx", "0")), {}) if ph is not None else {}
+        item = dict(
+            index=idx,
+            kind=tag,
+            name=name,
+            group=group,
+            bbox_in=rect or ref.get("bbox_in"),
+            text=text_of(el),
+            placeholder=ref or None,
+            alt=nv.get("descr", "") if nv is not None else "",
         )
-        total = len(slide_files)
-        selected = parse_slide_list(slide_spec, total)
-        report: dict = {"source": str(pptx_path), "total_slides": total, "slides": {}}
-
-        for snum in selected:
-            root = ET.fromstring(z.read(f"ppt/slides/slide{snum}.xml"))
-            spTree = root.find(".//p:spTree", NS)
-            elements = []
-            for idx, el in enumerate(spTree):
-                tag = el.tag.split("}")[-1]
-                if tag not in ("sp", "pic", "graphicFrame"):
+        runs = []
+        for para in el.findall(".//a:p", NS):
+            default = para.find("a:pPr/a:defRPr", NS)
+            for r in para:
+                if r.tag.split("}")[-1] not in ("r", "fld"):
                     continue
-                xfrm = el.find(".//a:xfrm", NS)
-                bbox = None
-                if xfrm is not None:
-                    off = xfrm.find("a:off", NS)
-                    ext = xfrm.find("a:ext", NS)
-                    if off is not None and ext is not None:
-                        bbox = {
-                            "x": round(int(off.attrib["x"]) / 914400, 3),
-                            "y": round(int(off.attrib["y"]) / 914400, 3),
-                            "w": round(int(ext.attrib["cx"]) / 914400, 3),
-                            "h": round(int(ext.attrib["cy"]) / 914400, 3),
-                        }
-                nv = el.find(".//p:cNvPr", NS)
-                name = nv.attrib.get("name", "") if nv is not None else ""
-                item: dict = {"index": idx, "kind": tag, "name": name, "bbox_in": bbox}
-                if tag == "sp":
-                    runs = []
-                    for r in el.findall(".//a:r", NS):
-                        t_el = r.find("a:t", NS)
-                        txt = t_el.text if (t_el is not None and t_el.text is not None) else ""
-                        rPr = r.find("a:rPr", NS)
-                        sz = round(int(rPr.attrib["sz"]) / 100, 1) if (rPr is not None and "sz" in rPr.attrib) else None
-                        bold = (rPr.attrib.get("b") == "1") if (rPr is not None and "b" in rPr.attrib) else None
-                        lat_el = rPr.find("a:latin", NS) if rPr is not None else None
-                        ea_el = rPr.find("a:ea", NS) if rPr is not None else None
-                        srgb = rPr.find(".//a:srgbClr", NS) if rPr is not None else None
-                        runs.append({
-                            "text": txt,
-                            "size_pt": sz,
-                            "bold": bold,
-                            "latin": lat_el.attrib.get("typeface") if lat_el is not None else None,
-                            "ea": ea_el.attrib.get("typeface") if ea_el is not None else None,
-                            "color": srgb.attrib.get("val") if srgb is not None else None,
-                        })
-                    item["runs"] = runs
-                elements.append(item)
-            report["slides"][str(snum)] = elements
-    return report
+                props = [v for v in (r.find("a:rPr", NS), default) if v is not None]
+
+                def attr(k):
+                    return next((v.get(k) for v in props if v.get(k) is not None), None)
+
+                def field(k, a="typeface"):
+                    return next((x.get(a) for v in props for x in v.findall(k, NS)), None)
+
+                runs.append(
+                    dict(
+                        text=r.findtext("a:t", "", NS),
+                        size_pt=int(attr("sz")) / 100 if attr("sz") else None,
+                        bold=attr("b") in ("1", "true") if attr("b") else None,
+                        latin=field("a:latin"),
+                        ea=field("a:ea"),
+                        color=field(".//a:srgbClr", "val"),
+                        scheme=field(".//a:schemeClr", "val"),
+                    )
+                )
+        item["runs"] = runs
+        if el.find(".//a:tbl", NS) is not None:
+            item["rows"] = [
+                [text_of(cell) for cell in row.findall("a:tc", NS)] for row in el.findall(".//a:tr", NS)
+            ]
+        yield item
+
+
+def layout_refs(masters, layout_path):
+    for master in masters:
+        for layout in master["layouts"]:
+            if layout["part"] != layout_path:
+                continue
+            by_type = {p["type"]: p for p in master["placeholders"]}
+            refs = {}
+            for p in layout["placeholders"]:
+                typ = p["type"]
+                parent = by_type.get(
+                    {"ctrTitle": "title", "subTitle": "body", "obj": "body"}.get(typ, typ), {}
+                )
+                refs[p["idx"]] = dict(
+                    p, bbox_in=p["bbox_in"] or parent.get("bbox_in"), theme=master["theme"]
+                )
+            return refs
+    return {}
+
+
+def inspect_slides(pptx_path: Path, slide_spec="all"):
+    with zipfile.ZipFile(pptx_path) as z:
+        wh, pages = index(z)
+        masters = catalog(z)
+        report = dict(
+            source=str(pptx_path),
+            total_slides=len(pages),
+            size_inches=wh,
+            order=pages,
+            masters=masters,
+            slides={},
+        )
+        for n in parse_slide_list(slide_spec, len(pages)):
+            page = pages[n - 1]
+            part = page["part"]
+            page["layout"] = related(z, part, "slideLayout")
+            tree = ET.fromstring(z.read(part)).find("p:cSld/p:spTree", NS)
+            report["slides"][str(n)] = list(
+                elements(tree, placeholders=layout_refs(masters, page["layout"]))
+            )
+        return report
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Inspect exact typography and coordinates from .pptx slides.")
+    ap = argparse.ArgumentParser(
+        description="Inspect exact typography and coordinates from .pptx slides."
+    )
     ap.add_argument("pptx", type=Path, help="Input .pptx file")
-    ap.add_argument("--slides", default="1,2", help="Slide numbers, e.g. '1,2', '1-3', or 'all'")
+    ap.add_argument("--slides", default="all", help="Slide numbers, e.g. '1,2', '1-3', or 'all'")
     ap.add_argument("--json", type=Path, default=None, help="Optional output JSON path")
     args = ap.parse_args()
 
@@ -105,10 +142,16 @@ def main() -> int:
         print(f"Error: file not found: {args.pptx}", file=sys.stderr)
         return 1
 
-    rep = inspect_slides(args.pptx, args.slides)
+    from deck import guard
+
+    try:
+        if args.json:
+            guard(args.json, ".json", args.pptx)
+        rep = inspect_slides(args.pptx, args.slides)
+    except (ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, OSError) as exc:
+        ap.error(str(exc))
     if args.json:
-        args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json(args.json, rep, args.pptx)
         print(f"Wrote style inspection JSON: {args.json}")
     else:
         for snum, elems in rep["slides"].items():
@@ -116,10 +159,12 @@ def main() -> int:
             for el in elems:
                 b = el["bbox_in"]
                 bstr = f"x={b['x']} y={b['y']} w={b['w']} h={b['h']}" if b else ""
-                if el["kind"] == "sp" and el.get("runs"):
+                if el.get("runs"):
                     print(f"  [{el['kind']} #{el['index']}] {bstr}")
                     for r in el["runs"]:
-                        print(f"    \"{r['text']}\"  sz={r['size_pt']} b={r['bold']} lat={r['latin']} ea={r['ea']} clr={r['color']}")
+                        print(
+                            f'    "{r["text"]}"  sz={r["size_pt"]} b={r["bold"]} lat={r["latin"]} ea={r["ea"]} clr={r["color"]}'
+                        )
                 else:
                     print(f"  [{el['kind']} #{el['index']}] {el['name']} {bstr}")
     return 0

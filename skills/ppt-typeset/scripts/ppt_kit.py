@@ -4,7 +4,7 @@ Reusable editorial PPTX layout, typography, image-cleaning, and CJK matplotlib p
 
 Key guarantees:
 - Sets BOTH a:latin and a:ea in OOXML so CJK fonts (e.g. Source Han Serif SC / Source Han Sans SC)
-  never silently fall back to Georgia/Arial in PowerPoint.
+  are explicitly requested in PowerPoint.
 - Supports lightweight _{sub} and ^{sup} markup rendered as native OOXML baseline shifts.
 - Editorial-first components: open numbered items, academic three-line tables, clean hairline rules,
   no cliché left-stripe boxed cards.
@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from typing import Iterable, Optional, Sequence, Tuple
 
+from deck import atomic
 from PIL import Image
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -26,7 +27,7 @@ from pptx.util import Inches, Pt
 
 # Default neutral academic palette (override per project/institution)
 PALETTE_DEFAULT = {
-    "primary": RGBColor(0x94, 0x07, 0x0A),      # PKU Red / Crimson accent
+    "primary": RGBColor(0x94, 0x07, 0x0A),  # PKU Red / Crimson accent
     "primary_soft": RGBColor(0xFA, 0xF0, 0xF0),
     "dark": RGBColor(0x1F, 0x29, 0x37),
     "body": RGBColor(0x37, 0x41, 0x51),
@@ -114,20 +115,45 @@ def append_formatted_text(
         if m.start() > pos:
             r = paragraph.add_run()
             r.text = text[pos : m.start()]
-            style_run(r, size_pt, color, bold=bold, font_mode=font_mode,
-                      serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+            style_run(
+                r,
+                size_pt,
+                color,
+                bold=bold,
+                font_mode=font_mode,
+                serif_font=serif_font,
+                sans_font=sans_font,
+                num_font=num_font,
+            )
         tok = m.group(0)
         r = paragraph.add_run()
         r.text = tok[2:-1]
         base = -25000 if tok.startswith("_") else 30000
-        style_run(r, size_pt, color, bold=bold, font_mode=font_mode, baseline=base,
-                  serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+        style_run(
+            r,
+            size_pt,
+            color,
+            bold=bold,
+            font_mode=font_mode,
+            baseline=base,
+            serif_font=serif_font,
+            sans_font=sans_font,
+            num_font=num_font,
+        )
         pos = m.end()
     if pos < len(text):
         r = paragraph.add_run()
         r.text = text[pos:]
-        style_run(r, size_pt, color, bold=bold, font_mode=font_mode,
-                  serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+        style_run(
+            r,
+            size_pt,
+            color,
+            bold=bold,
+            font_mode=font_mode,
+            serif_font=serif_font,
+            sans_font=sans_font,
+            num_font=num_font,
+        )
 
 
 def add_textbox(
@@ -162,13 +188,22 @@ def add_textbox(
             p.alignment = align
             p.line_spacing = line_spacing
             append_formatted_text(
-                p, line, size_pt, color, bold=bold, font_mode=font_mode,
-                serif_font=serif_font, sans_font=sans_font, num_font=num_font,
+                p,
+                line,
+                size_pt,
+                color,
+                bold=bold,
+                font_mode=font_mode,
+                serif_font=serif_font,
+                sans_font=sans_font,
+                num_font=num_font,
             )
     return tb
 
 
-def add_rule(slide, x: float, y: float, w: float, h: float = 0.014, color: RGBColor = PALETTE_DEFAULT["rule"]):
+def add_rule(
+    slide, x: float, y: float, w: float, h: float = 0.014, color: RGBColor = PALETTE_DEFAULT["rule"]
+):
     sh = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
     sh.fill.solid()
     sh.fill.fore_color.rgb = color
@@ -194,14 +229,51 @@ def add_editorial_item(
     num_font: str = DEFAULT_NUM,
 ) -> None:
     """Open editorial numbered block directly on white canvas (no left-stripe boxes)."""
-    add_textbox(slide, x, y, 0.50, 0.34, num_str, size_pt=14, color=accent, bold=True,
-                font_mode="num", serif_font=serif_font, sans_font=sans_font, num_font=num_font)
-    add_textbox(slide, x + 0.48, y, w - 0.48, 0.34, heading, size_pt=head_size,
-                color=PALETTE_DEFAULT["dark"], bold=True, font_mode="sans",
-                serif_font=serif_font, sans_font=sans_font, num_font=num_font)
-    add_textbox(slide, x + 0.48, y + 0.38, w - 0.48, max(0.35, item_h - 0.42), body,
-                size_pt=body_size, color=PALETTE_DEFAULT["body"], font_mode="sans",
-                line_spacing=1.32, serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+    add_textbox(
+        slide,
+        x,
+        y,
+        0.50,
+        0.34,
+        num_str,
+        size_pt=14,
+        color=accent,
+        bold=True,
+        font_mode="num",
+        serif_font=serif_font,
+        sans_font=sans_font,
+        num_font=num_font,
+    )
+    add_textbox(
+        slide,
+        x + 0.48,
+        y,
+        w - 0.48,
+        0.34,
+        heading,
+        size_pt=head_size,
+        color=PALETTE_DEFAULT["dark"],
+        bold=True,
+        font_mode="sans",
+        serif_font=serif_font,
+        sans_font=sans_font,
+        num_font=num_font,
+    )
+    add_textbox(
+        slide,
+        x + 0.48,
+        y + 0.38,
+        w - 0.48,
+        max(0.35, item_h - 0.42),
+        body,
+        size_pt=body_size,
+        color=PALETTE_DEFAULT["body"],
+        font_mode="sans",
+        line_spacing=1.32,
+        serif_font=serif_font,
+        sans_font=sans_font,
+        num_font=num_font,
+    )
     if bottom_rule:
         add_rule(slide, x, y + item_h - 0.04, w, h=0.012, color=PALETTE_DEFAULT["rule"])
 
@@ -209,7 +281,7 @@ def add_editorial_item(
 def set_cell_borders(cell, top=None, bottom=None, left=None, right=None) -> None:
     """Set academic three-line table cell borders. Each spec is None or (width_pt, 'RRGGBB')."""
     tcPr = cell._tc.get_or_add_tcPr()
-    for side, spec in (("lnT", top), ("lnB", bottom), ("lnL", left), ("lnR", right)):
+    for side, spec in (("lnB", bottom), ("lnT", top), ("lnR", right), ("lnL", left)):
         for child in list(tcPr):
             if child.tag == f"{{{DRAWINGML_NS}}}{side}":
                 tcPr.remove(child)
@@ -224,7 +296,7 @@ def set_cell_borders(cell, top=None, bottom=None, left=None, right=None) -> None
             clr.set("val", hex_col)
             sf.append(clr)
             ln.append(sf)
-        tcPr.append(ln)
+        tcPr.insert(0, ln)
 
 
 def add_three_line_table(
@@ -262,13 +334,22 @@ def add_three_line_table(
             elif ri == n_rows - 1:
                 bot_b = (1.5, "1F2937")
             else:
-                bot_b = (0.4, "E5E7EB")
+                bot_b = None
+            if ri == 1:
+                top_b = (0.9, "4B5563")
             set_cell_borders(cell, top=top_b, bottom=bot_b, left=None, right=None)
             p = cell.text_frame.paragraphs[0]
             p.alignment = PP_ALIGN.CENTER if ci in cc else PP_ALIGN.LEFT
             col = accent if ri in hl else PALETTE_DEFAULT["dark"]
-            append_formatted_text(p, val, font_size, col, bold=(ri == 0 or ri in hl or ci in cc),
-                                  font_mode="sans", sans_font=sans_font)
+            append_formatted_text(
+                p,
+                val,
+                font_size,
+                col,
+                bold=(ri == 0 or ri in hl or ci in cc),
+                font_mode="sans",
+                sans_font=sans_font,
+            )
     return tbl
 
 
@@ -285,21 +366,134 @@ def add_chrome(
     num_font: str = DEFAULT_NUM,
 ) -> None:
     """Standard editorial white header + reference footer (empty footer when no source)."""
-    add_rule(slide, 0, 0, 13.333, h=0.070, color=primary)
-    add_textbox(slide, 0.650, 0.220, 6.50, 0.32, section_tag, size_pt=14, color=primary,
-                bold=True, font_mode="serif", serif_font=serif_font, sans_font=sans_font)
-    add_textbox(slide, 0.650, 0.517, 10.20, 0.54, title, size_pt=25, color=PALETTE_DEFAULT["dark"],
-                bold=True, font_mode="sans", serif_font=serif_font, sans_font=sans_font)
-    if logo_path and Path(logo_path).exists():
-        slide.shapes.add_picture(str(logo_path), Inches(11.280), Inches(0.280), width=Inches(1.420))
-    add_rule(slide, 0.650, 1.140, 12.050, h=0.012, color=PALETTE_DEFAULT["rule"])
-
-    add_rule(slide, 0.650, 7.020, 12.050, h=0.010, color=PALETTE_DEFAULT["faint_rule"])
+    prs = slide.part.package.presentation_part.presentation
+    width, height = prs.slide_width / 914400, prs.slide_height / 914400
+    scale = min(width / (40 / 3), height / 7.5, 1)
+    margin = 0.65 * scale
+    content = width - 2 * margin
+    add_rule(slide, 0, 0, width, h=0.07 * scale, color=primary)
+    add_textbox(
+        slide,
+        margin,
+        0.175 * scale,
+        content - 1.6 * scale,
+        0.30 * scale,
+        section_tag,
+        size_pt=14 * scale,
+        color=primary,
+        bold=True,
+        font_mode="serif",
+        serif_font=serif_font,
+        sans_font=sans_font,
+    )
+    logo = logo_path and Path(logo_path).is_file()
+    add_textbox(
+        slide,
+        margin,
+        0.50 * scale,
+        content - (1.65 * scale if logo else 0),
+        0.58 * scale,
+        title,
+        size_pt=25 * scale,
+        color=PALETTE_DEFAULT["dark"],
+        bold=True,
+        serif_font=serif_font,
+        sans_font=sans_font,
+    )
+    if logo:
+        add_image_fit(
+            slide, logo_path, width - margin - 1.42 * scale, 0.22 * scale, 1.42 * scale, 0.8 * scale
+        )
+    add_rule(slide, margin, 1.14 * scale, content, h=0.012 * scale)
+    add_rule(
+        slide, margin, height - 0.48 * scale, content, h=0.01 * scale, color=PALETTE_DEFAULT["faint_rule"]
+    )
     if footer_ref:
-        add_textbox(slide, 0.650, 7.080, 10.40, 0.28, footer_ref, size_pt=9.5,
-                    color=PALETTE_DEFAULT["footer"], font_mode="sans", sans_font=sans_font)
-    add_textbox(slide, 11.400, 7.070, 1.30, 0.28, page_label, size_pt=10, color=primary,
-                bold=True, font_mode="num", align=PP_ALIGN.RIGHT, num_font=num_font, sans_font=sans_font)
+        add_textbox(
+            slide,
+            margin,
+            height - 0.42 * scale,
+            content - 1.5 * scale,
+            0.31 * scale,
+            footer_ref,
+            size_pt=10 * scale,
+            color=PALETTE_DEFAULT["muted"],
+            sans_font=sans_font,
+        )
+    add_textbox(
+        slide,
+        width - margin - 1.3 * scale,
+        height - 0.43 * scale,
+        1.3 * scale,
+        0.31 * scale,
+        page_label,
+        size_pt=10 * scale,
+        color=primary,
+        bold=True,
+        font_mode="num",
+        align=PP_ALIGN.RIGHT,
+        num_font=num_font,
+        sans_font=sans_font,
+    )
+
+
+def add_chart(slide, x, y, w, h, categories, series, *, kind="column", title="", alt="", colors=None):
+    """Editable category chart, including its workbook. Series maps labels to numbers."""
+    from math import isfinite
+
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+
+    types = {
+        "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
+        "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+        "line": XL_CHART_TYPE.LINE_MARKERS,
+    }
+    if (
+        not categories
+        or not series
+        or any(len(v) != len(categories) or not all(isfinite(a) for a in v) for v in series.values())
+    ):
+        raise ValueError("Expected nonempty, finite data matching category count")
+    data = CategoryChartData()
+    data.categories = list(categories)
+    for name, values in series.items():
+        data.add_series(name, values)
+    frame = slide.shapes.add_chart(types[kind], Inches(x), Inches(y), Inches(w), Inches(h), data)
+    frame._element.xpath("./p:nvGraphicFramePr/p:cNvPr")[0].set(
+        "descr", alt or title or " / ".join(series)
+    )
+    chart = frame.chart
+    chart.font.name = DEFAULT_SANS
+    chart.font.size = Pt(13)
+    chart.has_legend = len(series) > 1
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    if title:
+        chart.has_title = True
+        chart.chart_title.text_frame.text = title
+        for r in chart.chart_title.text_frame.paragraphs[0].runs:
+            style_run(r, 16, PALETTE_DEFAULT["dark"], True)
+    chart.value_axis.has_major_gridlines = True
+    chart.value_axis.major_gridlines.format.line.color.rgb = PALETTE_DEFAULT["rule"]
+    if kind != "line":
+        for i, s in enumerate(chart.series):
+            s.format.fill.solid()
+            s.format.fill.fore_color.rgb = PALETTE_DEFAULT[("slate", "primary", "jade", "amber")[i % 4]]
+            if colors:
+                for point, color in zip(s.points, colors):
+                    point.format.fill.solid()
+                    point.format.fill.fore_color.rgb = color
+        plot = chart.plots[0]
+        plot.gap_width = 95
+        if len(categories) <= 8 and len(series) == 1:
+            plot.has_data_labels = True
+            plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
+            plot.data_labels.font.size = Pt(14)
+            plot.data_labels.font.bold = True
+            plot.data_labels.number_format = "0.0"
+    return chart
 
 
 def add_image_fit(slide, img_path: Path, x: float, y: float, max_w: float, max_h: float):
@@ -315,20 +509,38 @@ def add_image_fit(slide, img_path: Path, x: float, y: float, max_w: float, max_h
         h = w / aspect
     cx = x + (max_w - w) / 2
     cy = y + (max_h - h) / 2
-    return slide.shapes.add_picture(str(img_path), Inches(cx), Inches(cy), width=Inches(w), height=Inches(h))
+    return slide.shapes.add_picture(
+        str(img_path), Inches(cx), Inches(cy), width=Inches(w), height=Inches(h)
+    )
 
 
 def add_notes(slide, text: str) -> None:
     slide.notes_slide.notes_text_frame.text = text.strip()
 
 
-def clear_slide_shapes(slide) -> None:
+def clear_slide_shapes(slide, *, keep_notes=False) -> None:
     """Remove all shapes on an existing slide for in-place incremental rebuilds."""
     spTree = slide.shapes._spTree
     for child in list(spTree):
         tag = child.tag.split("}")[-1]
         if tag in ("sp", "pic", "graphicFrame", "grpSp", "cxnSp"):
             spTree.remove(child)
+    root = slide._element
+    for node in root.xpath("./p:timing | ./p:transition"):
+        root.remove(node)
+    live = {
+        v
+        for node in root.iter()
+        for k, v in node.attrib.items()
+        if k.startswith("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}")
+    }
+    for rid, rel in list(slide.part.rels.items()):
+        kind = rel.reltype.rsplit("/", 1)[-1]
+        if kind == "slideLayout" or (kind == "notesSlide" and keep_notes) or rid in live:
+            continue
+        slide.part.drop_rel(rid)
+    if not keep_notes:
+        slide.part.__dict__.pop("notes_slide", None)
 
 
 def composite_cover_scrim(
@@ -352,7 +564,7 @@ def composite_cover_scrim(
     px = overlay.load()
     for x in range(tw):
         t = x / max(1, tw - 1)
-        alpha = int(238 * (1 - 0.36 * (t ** 1.25)))
+        alpha = int(238 * (1 - 0.36 * (t**1.25)))
         r = int(rgb_left[0] + (rgb_right[0] - rgb_left[0]) * t)
         g = int(rgb_left[1] + (rgb_right[1] - rgb_left[1]) * t)
         b = int(rgb_left[2] + (rgb_right[2] - rgb_left[2]) * t)
@@ -360,7 +572,8 @@ def composite_cover_scrim(
             px[x, y] = (r, g, b, alpha)
 
     out_image.parent.mkdir(parents=True, exist_ok=True)
-    Image.alpha_composite(base, overlay).convert("RGB").save(out_image, quality=92)
+    with atomic(out_image, out_image.suffix, src_image) as tmp:
+        Image.alpha_composite(base, overlay).convert("RGB").save(tmp, quality=92)
     return out_image
 
 
@@ -378,11 +591,14 @@ def clean_watermark_alpha(src_image: Path, out_image: Path, tint_rgb=(255, 255, 
             eff_a = int(min(255, eff_a * 0.95) * fade)
             arr[x, y] = (tint_rgb[0], tint_rgb[1], tint_rgb[2], eff_a)
     out_image.parent.mkdir(parents=True, exist_ok=True)
-    im.save(out_image)
+    with atomic(out_image, out_image.suffix, src_image) as tmp:
+        im.save(tmp)
     return out_image
 
 
-def crop_white_bg(src_image: Path, out_image: Path, threshold: int = 240, alpha_scale: float = 0.85, pad: int = 8) -> Path:
+def crop_white_bg(
+    src_image: Path, out_image: Path, threshold: int = 240, alpha_scale: float = 0.85, pad: int = 8
+) -> Path:
     """Convert near-white background to transparent and tight-crop around non-white artwork."""
     im = Image.open(src_image).convert("RGBA")
     datas = im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
@@ -395,22 +611,33 @@ def crop_white_bg(src_image: Path, out_image: Path, threshold: int = 240, alpha_
             new_data.append((r, g, b, int(a * alpha_scale)))
             x = idx % im.width
             y = idx // im.width
-            if x < min_x: min_x = x
-            if x > max_x: max_x = x
-            if y < min_y: min_y = y
-            if y > max_y: max_y = y
+            if x < min_x:
+                min_x = x
+            if x > max_x:
+                max_x = x
+            if y < min_y:
+                min_y = y
+            if y > max_y:
+                max_y = y
     im.putdata(new_data)
     if max_x >= min_x and max_y >= min_y:
-        box = (max(0, min_x - pad), max(0, min_y - pad), min(im.width, max_x + pad), min(im.height, max_y + pad))
+        box = (
+            max(0, min_x - pad),
+            max(0, min_y - pad),
+            min(im.width, max_x + pad),
+            min(im.height, max_y + pad),
+        )
         im = im.crop(box)
     out_image.parent.mkdir(parents=True, exist_ok=True)
-    im.save(out_image)
+    with atomic(out_image, out_image.suffix, src_image) as tmp:
+        im.save(tmp)
     return out_image
 
 
 def configure_matplotlib_cjk(sans_font: str = DEFAULT_SANS, serif_font: str = DEFAULT_SERIF):
     """Register installed Source Han / Noto CJK fonts and configure STIX mathtext."""
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.font_manager as fm
     import matplotlib.pyplot as plt
@@ -428,14 +655,22 @@ def configure_matplotlib_cjk(sans_font: str = DEFAULT_SANS, serif_font: str = DE
             except Exception:
                 pass
 
-    plt.rcParams.update({
-        "font.sans-serif": [sans_font, "Noto Sans CJK SC", "Hiragino Sans GB", "Heiti SC", "DejaVu Sans"],
-        "font.serif": [serif_font, "Noto Serif CJK SC", "Songti SC", "Georgia", "DejaVu Serif"],
-        "axes.unicode_minus": False,
-        "mathtext.fontset": "stix",
-        "figure.facecolor": "white",
-        "axes.facecolor": "white",
-        "savefig.facecolor": "white",
-        "savefig.dpi": 300,
-    })
+    plt.rcParams.update(
+        {
+            "font.sans-serif": [
+                sans_font,
+                "Noto Sans CJK SC",
+                "Hiragino Sans GB",
+                "Heiti SC",
+                "DejaVu Sans",
+            ],
+            "font.serif": [serif_font, "Noto Serif CJK SC", "Songti SC", "Georgia", "DejaVu Serif"],
+            "axes.unicode_minus": False,
+            "mathtext.fontset": "stix",
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "savefig.facecolor": "white",
+            "savefig.dpi": 300,
+        }
+    )
     return plt, fm

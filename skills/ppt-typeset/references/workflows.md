@@ -1,0 +1,60 @@
+# 模板、导入、修订与验收
+
+## 输入与讲稿
+
+```bash
+uv run scripts/build_slides.py examples/brief.md --style business --seconds 90 -o out/brief.pptx
+uv run scripts/build_slides.py paper.pdf --seconds 360 -o out/paper.pptx
+uv run scripts/build_slides.py report.docx --compare --engine libreoffice -o out/styles
+```
+
+| 输入 | 如何抽取 | 需要人工复核 |
+|---|---|---|
+| Markdown | 按标题分段，读取管道表、同目录及下级目录的本地图片、行内链接，标记行号 | 跳过围栏代码，远程图片只保留引用，复杂表格与脚注另查 |
+| Word DOCX | 按标题样式分段，抽取正文、超链接、段内图片、简单表格与常见分类图的缓存数据。§ 后为文档块序号 | 复杂浮动对象、合并单元格、页眉、脚注、图例单位与缺失数据需查原文。堆叠、组合等复杂图不自动转换 |
+| PDF | 按物理页提取文本层与链接，有图、矢量内容或无文字层的页保留源页图 | 不做 OCR 或反推图表数值。双栏顺序、裁切和扫描页需复核 |
+
+默认每页分配 45 秒。给定总秒数后按文字量和图表加权分配。抽取每节最多三句，超过字数预算可能省略上下文，过长的首句会截断并标省略号。每个图表单独成页，长表每六行续页。讲稿、问题与引用写入备注和同名 `.script.json`。后者还包含原段落摘录，供复核使用。演讲前按实际语速试讲。证据不足的结论回原文查证。
+
+## 模板
+
+```bash
+uv run scripts/extract_template.py school.potx --out-dir out/assets --sheet
+uv run scripts/inspect_style.py edited.pptx --slides 1,3-5 --json out/style.json
+uv run scripts/build_slides.py examples/brief.md --template school.potx --layout 1:2 -o out/school.pptx
+```
+
+查看 `template_manifest.json` 的 `masters`、`layouts`、`placeholders`、`colors`、`fonts` 与 `order`。版式号按母版内顺序从 1 开始。省略 `--layout` 自动选择包含标题和正文或内容框的版式。原生母版、背景、主题、占位符和母版上的标识继续生效。新稿仅使用一个内容版式。已有示例页被移除，独立贴在示例页上的装饰不会复制。所选版式曾启用且不含外部关系的日期、页码字段及页脚文字可随版式复制，交付前检查是否需要改动。只有一个正文框时遇图表会在框内分栏。宏、链接到旧幻灯片的母版和缺少必要占位符的版式需先处理。
+
+## 原生组件
+
+依赖 `python-pptx`、`Pillow`。将本技能的 `scripts` 加入 Python 模块路径，在创建 slide 后可调用以下接口。条形图用 `bar`，折线用 `line`。序列长度必须等于类别数量。源图只有图片时，保留原图和出处。
+
+```python
+import ppt_kit as kit
+kit.add_chart(slide, .8, 1.6, 7, 4,
+              ["一楼", "三楼"], {"空座": [6, 24]},
+              kind="column", title="空座数（个）",
+              alt="虚构示例，一楼 6 个空座，三楼 24 个。")
+kit.add_notes(slide, "建议 30 秒。说明两个楼层座位总数相同，比较只覆盖一次观察。")
+```
+
+## 保留页和视觉比较
+
+```bash
+uv run scripts/revise.py old.pptx --edits edits.json --keep 1,3-4 -o out/new.pptx
+uv run scripts/inspect_pptx.py out/new.pptx --baseline old.pptx --allow-changes 2 --out-dir out/compare --sheet
+```
+
+`edits.json` 例如 `{"2":{"旧标题":"新标题"}}`。按展示顺序编号，包含隐藏页。只改普通段落里的唯一匹配，可跨文本片段，替换部分沿用首个匹配片段的样式。多条替换按 JSON 顺序执行。找不到或匹配多处均停止。字段、图片、图表数据和备注不在文字修订范围内。保留页、图片、图表、关系与备注等未编辑部件的解压字节逐项比较。使用 `--no-render` 只做结构核对，交付前仍需视觉验收。
+
+默认先用同一引擎导出两版，按页序和内部 ID 识别变化。通道差大于 12 的像素比例超过 `--threshold`（默认 0.0001）才记为变化。查看 `change_XX.png` 左边原稿和右边新稿。插页、主题变化和动态日期可能导致额外差异。不可见页没有像素比较，检查 `unrendered`。遇到意外变化时保留备份和报告，换新文件名复测。
+
+## 排错顺序
+
+1. 查结构报告的页码、备注字数、时长、未引用媒体、文字越界和字体。组合框支持平移和缩放，旋转、复杂文字环绕、图表内部标签和主题字号仍需目视。主题字体是声明值，不能据此判断实际字形。
+2. 查 `render.json` 的 `pages_detail`、`issues` 与 `changes`。文件名使用原页码。导出页数无法匹配可见页数或总页数时停止。近白、纯色、缺失字形和中文文本层异常需要人工核对，轮廓化文字可能误报。
+3. macOS 使用 `~/Library/Caches/ppt-typeset/PowerPoint` 临时存放唯一副本和预建的空 PDF。可用 `PPT_TYPESET_STAGE` 指定自己拥有、权限为 0700 的专用目录。Office 如需授权，仅授权本次文件或该专用目录。首次使用、系统策略或 Office 版本差异仍可能触发提示。导出仅关闭经路径核实的副本，异常中断后可检查目录是否残留副本。
+4. 不适合弹窗的批处理选 `--engine libreoffice`。在 Mac 上没有自定义 Fontconfig 时导出进程会临时加载系统和用户字体目录。Linux 建议安装 `fonts-noto-cjk`。最终在目标投影环境中复看。
+
+设计与测试参考了 [Anthropic 的 PPTX 技能](https://github.com/anthropics/skills/blob/main/skills/pptx/SKILL.md)中的逐页复查与修订后重导出方法，以及 OpenAI Presentations 技能对母版、可编辑证据、讲稿和来源核对的要求。实现及测试为本项目编写。

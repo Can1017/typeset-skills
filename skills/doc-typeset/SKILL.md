@@ -21,6 +21,8 @@ description: >-
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式；需封面/页眉/编号加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
 | 保留原 Word 结构并填 `{{字段}}` | 先列字段再 `fill_docx.py`；插多段正文加 `--body` | [template_workflow.md](references/template_workflow.md#填写固定-word-表单) |
 
+需要把成稿转成汇报时，可选用独立安装的 `ppt-typeset`。首选 Markdown 或 DOCX 原稿，使用其 `scripts/build_slides.py`，检查讲稿中的出处与图表。只需文档交付时无需安装 PPT 技能。
+
 ## 2. 默认预设与关键选项
 
 | `preset` | 适用文体 | 默认 `font_pack` | 首行缩进 | 目录 / 配色 |

@@ -8,65 +8,53 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
+
+from deck import NS, atomic, catalog, index, related, relationships, write_json
 from PIL import Image, ImageDraw
 
-NS = {
-    "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
-    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
-    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-}
 
-
-def extract_template(pptx_path: Path, out_dir: Path, make_sheet: bool = False, max_sheet: int = 30) -> dict:
+def extract_template(
+    pptx_path: Path, out_dir: Path, make_sheet: bool = False, max_sheet: int = 30
+) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     media_dir = out_dir / "media"
     media_dir.mkdir(exist_ok=True)
 
-    info: dict = {"source": str(pptx_path), "slides": 0, "size_inches": None, "media": [], "slide_media_map": {}}
+    info: dict = {
+        "source": str(pptx_path),
+        "slides": 0,
+        "size_inches": None,
+        "media": [],
+        "slide_media_map": {},
+    }
 
     with zipfile.ZipFile(pptx_path) as z:
         names = z.namelist()
-        pres = ET.fromstring(z.read("ppt/presentation.xml"))
-        sldSz = pres.find("p:sldSz", NS)
-        if sldSz is not None:
-            cx = round(int(sldSz.attrib["cx"]) / 914400, 3)
-            cy = round(int(sldSz.attrib["cy"]) / 914400, 3)
-            info["size_inches"] = [cx, cy]
-
-        slides = sorted(
-            [n for n in names if n.startswith("ppt/slides/slide") and n.endswith(".xml")],
-            key=lambda s: int(Path(s).stem.replace("slide", "")),
-        )
-        info["slides"] = len(slides)
-
-        for s in slides:
-            snum = Path(s).stem
-            rels_p = f"ppt/slides/_rels/{snum}.xml.rels"
-            rels = {}
-            if rels_p in names:
-                rroot = ET.fromstring(z.read(rels_p))
-                for rel in rroot:
-                    rels[rel.attrib["Id"]] = rel.attrib["Target"]
-            sroot = ET.fromstring(z.read(s))
+        wh, pages = index(z, allow_empty=True)
+        info.update(size_inches=list(wh), slides=len(pages), order=pages, masters=catalog(z))
+        for page in pages:
+            part = page["part"]
+            page["layout"] = related(z, part, "slideLayout")
+            rels = relationships(z, part)
             blips = []
-            for el in sroot.findall(".//a:blip", NS):
-                rid = el.attrib.get(f"{{{NS['r']}}}embed")
-                if rid and rid in rels:
-                    blips.append(Path(rels[rid]).name)
+            for el in ET.fromstring(z.read(part)).findall(".//a:blip", NS):
+                rid = el.get("{%s}embed" % NS["r"])
+                if rid in rels:
+                    blips.append(Path(rels[rid][1]).name)
             if blips:
-                info["slide_media_map"][snum] = blips
+                info["slide_media_map"][f"slide{page['slide']}"] = blips
 
-        media_files = sorted([n for n in names if n.startswith("ppt/media/")])
+        media_files = sorted([n for n in names if n.startswith("ppt/media/") and not n.endswith("/")])
         for m in media_files:
             fn = Path(m).name
             data = z.read(m)
             dest = media_dir / fn
-            dest.write_bytes(data)
+            with atomic(dest, dest.suffix, pptx_path) as tmp:
+                tmp.write_bytes(data)
             dims = None
             if dest.suffix.lower() in (".png", ".jpg", ".jpeg", ".bmp", ".webp") and len(data) > 0:
                 try:
@@ -94,19 +82,24 @@ def extract_template(pptx_path: Path, out_dir: Path, make_sheet: bool = False, m
                     x = (idx % cols) * cw + 8
                     y = (idx // cols) * ch + 24
                     canvas.paste(rgb, (x, y))
-                    draw.text((x, y - 18), f"{m['name']} ({m['size'][0]}x{m['size'][1]})", fill=(15, 15, 15))
+                    draw.text(
+                        (x, y - 18), f"{m['name']} ({m['size'][0]}x{m['size'][1]})", fill=(15, 15, 15)
+                    )
                 except Exception:
                     continue
             sheet_path = out_dir / "contact_sheet.jpg"
-            canvas.save(sheet_path, quality=82)
+            with atomic(sheet_path, ".jpg", pptx_path) as tmp:
+                canvas.save(tmp, quality=82)
             info["contact_sheet"] = str(sheet_path)
 
-    (out_dir / "template_manifest.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(out_dir / "template_manifest.json", info, pptx_path)
     return info
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Extract media assets and layout metadata from a .pptx template.")
+    ap = argparse.ArgumentParser(
+        description="Extract media assets and layout metadata from a .pptx template."
+    )
     ap.add_argument("pptx", type=Path, help="Input .pptx template path")
     ap.add_argument("--out-dir", type=Path, required=True, help="Output directory for extracted assets")
     ap.add_argument("--sheet", action="store_true", help="Also build a compact contact_sheet.jpg preview")

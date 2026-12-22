@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from zipfile import ZipFile
 
+from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches, Pt
 
@@ -19,7 +21,6 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_pptx  # noqa: E402
 import extract_template  # noqa: E402
-import inspect_style  # noqa: E402
 import ppt_kit as kit  # noqa: E402
 
 
@@ -33,7 +34,9 @@ def test_demo_deck_passes_strict_audit():
             check=True,
         )
         assert out_pptx.exists(), res.stdout
-        rep = check_pptx.audit_pptx(out_pptx, forbid_fonts={"Georgia", "Calibri"}, max_chars_per_slide=340, require_notes=True)
+        rep = check_pptx.audit_pptx(
+            out_pptx, forbid_fonts={"Georgia", "Calibri"}, max_chars_per_slide=340, require_notes=True
+        )
         assert rep["total_slides"] == 3
         assert rep["errors"] == 0, f"Unexpected errors: {rep['issues']}"
         assert rep["warnings"] == 0, f"Unexpected warnings: {rep['issues']}"
@@ -55,7 +58,9 @@ def test_audit_catches_font_math_cliche_and_missing_notes():
         kit.set_run_fonts(r, latin="Georgia", ea="Source Han Sans SC")
         prs.save(str(bad_pptx))
 
-        rep = check_pptx.audit_pptx(bad_pptx, forbid_fonts={"Georgia"}, max_chars_per_slide=340, require_notes=True)
+        rep = check_pptx.audit_pptx(
+            bad_pptx, forbid_fonts={"Georgia"}, max_chars_per_slide=340, require_notes=True
+        )
         codes = {i["code"] for i in rep["issues"]}
         assert "FORBIDDEN_FONT" in codes
         assert "CJK_LATIN_MISMATCH" in codes
@@ -77,8 +82,16 @@ def test_inspect_style_and_extract_template():
 
         # Test inspect_style
         style_json = td_p / "style.json"
-        res = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "inspect_style.py"), str(demo_pptx), "--slides", "2", "--json", str(style_json)],
+        subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "inspect_style.py"),
+                str(demo_pptx),
+                "--slides",
+                "2",
+                "--json",
+                str(style_json),
+            ],
             check=True,
             capture_output=True,
             text=True,
@@ -87,7 +100,17 @@ def test_inspect_style_and_extract_template():
         assert "2" in data["slides"]
         assert len(data["slides"]["2"]) >= 5
 
-        # Test extract_template (demo slide 3 embeds a PNG chart)
+        # The sample now includes a native chart and workbook.
+        with ZipFile(demo_pptx) as z:
+            assert "ppt/charts/chart1.xml" in z.namelist()
+            assert any(k.endswith(".xlsx") for k in z.namelist())
+        prs = Presentation(demo_pptx)
+        chart = next(s.chart for s in prs.slides[2].shapes if s.has_chart)
+        assert tuple(chart.series[0].values) == (100.0, 42.5, 18.2)
+        img = td_p / "fixture.bmp"
+        Image.new("RGB", (128, 64), "red").save(img)
+        prs.slides[0].shapes.add_picture(str(img), 0, 0)
+        prs.save(demo_pptx)
         ext_dir = td_p / "extracted"
         info = extract_template.extract_template(demo_pptx, ext_dir, make_sheet=True)
         assert info["slides"] == 3
@@ -110,13 +133,29 @@ def test_render_preview_if_engine_available():
         )
         prev_dir = td_p / "prev"
         subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "inspect_pptx.py"), str(demo_pptx), "--out-dir", str(prev_dir), "--engine", "libreoffice", "--sheet"],
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "inspect_pptx.py"),
+                str(demo_pptx),
+                "--out-dir",
+                str(prev_dir),
+                "--engine",
+                "libreoffice",
+                "--sheet",
+            ],
             check=True,
             capture_output=True,
             text=True,
         )
         assert (prev_dir / "slides_sheet.jpg").exists()
         assert (prev_dir / "slide_03.png").exists()
+        report = json.loads((prev_dir / "render.json").read_text())
+        assert not report["issues"] and len(report["pages_detail"]) == 3
+        assert all(p["ink"] > 0.001 and p["missing"] == 0 for p in report["pages_detail"])
+        import pymupdf
+
+        with pymupdf.open(prev_dir / "demo.pdf") as pdf:
+            assert "设计原则" in "".join(pdf[1].get_text().split())
 
 
 if __name__ == "__main__":

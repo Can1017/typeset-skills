@@ -5,7 +5,7 @@
 | Skill | 定位与适用场景 | 交付成品 | 核心质量闭环 | 独立文档 |
 |---|---|---|---|---|
 | **`doc-typeset`** | 报告、论文、讲义、试卷、方案撰写与排版；范文版式借用与 DOCX 表单填充 | Markdown · **PDF** · **Word (DOCX)** | `check_draft.py` → `build_doc.py` → `inspect_pdf.py --sheet` | [doc-typeset/README.md](skills/doc-typeset/README.md) · [SKILL.md](skills/doc-typeset/SKILL.md) |
-| **`ppt-typeset`** | 课程汇报、学术答辩与技术分享 PPT 规划、制作、模板素材轻借用与增量修订 | 原生可编辑 **PowerPoint (.pptx)** | `check_pptx.py` → `inspect_pptx.py --sheet`（支持本机 PowerPoint / LibreOffice） | [ppt-typeset/README.md](skills/ppt-typeset/README.md) · [SKILL.md](skills/ppt-typeset/SKILL.md) |
+| **`ppt-typeset`** | 课程汇报、学术答辩与技术分享 PPT 规划、制作、文档导入、母版继承、原生图表与保留页修订 | 原生可编辑 **PowerPoint (.pptx)** | `check_pptx.py` → `inspect_pptx.py --sheet`（支持本机 PowerPoint / LibreOffice） | [ppt-typeset/README.md](skills/ppt-typeset/README.md) · [SKILL.md](skills/ppt-typeset/SKILL.md) |
 
 > 原 `cn-doc-typeset` 仓库已升级重组为多 Skill 仓库 `typeset-skills`，原文档排版技能完整迁入 `skills/doc-typeset/` 并保持全部功能与测试兼容，新增独立 PPT 制作技能 `skills/ppt-typeset/`。
 
@@ -92,4 +92,4 @@ bash install.sh ppt-typeset
 ## 效果示例与进阶文档
 
 - **文档排版（`doc-typeset`）**：[完整使用说明](skills/doc-typeset/README.md) · [样张与实渲染预览](skills/doc-typeset/docs/examples.md) · [模板与表单指南](skills/doc-typeset/references/template_workflow.md)
-- **PPT 制作（`ppt-typeset`）**：[完整使用说明](skills/ppt-typeset/README.md) · [版式与去 AI 味指南](skills/ppt-typeset/references/design_and_layout.md) · [PowerPoint 中文排错与增量修订手册](skills/ppt-typeset/references/pptx_cn_pitfalls.md)
+- **PPT 制作（`ppt-typeset`）**：[使用说明和 PowerPoint 实测图](skills/ppt-typeset/README.md) · [套版与局部修订](skills/ppt-typeset/references/workflows.md) · [版式与去 AI 味指南](skills/ppt-typeset/references/design_and_layout.md) · [PowerPoint 中文排错与增量修订手册](skills/ppt-typeset/references/pptx_cn_pitfalls.md)
