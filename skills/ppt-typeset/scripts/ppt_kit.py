@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""
+Reusable editorial PPTX layout, typography, image-cleaning, and CJK matplotlib primitives.
+
+Key guarantees:
+- Sets BOTH a:latin and a:ea in OOXML so CJK fonts (e.g. Source Han Serif SC / Source Han Sans SC)
+  never silently fall back to Georgia/Arial in PowerPoint.
+- Supports lightweight _{sub} and ^{sup} markup rendered as native OOXML baseline shifts.
+- Editorial-first components: open numbered items, academic three-line tables, clean hairline rules,
+  no cliché left-stripe boxed cards.
+"""
+
+from __future__ import annotations
+
+import glob
+import re
+from pathlib import Path
+from typing import Iterable, Optional, Sequence, Tuple
+
+from PIL import Image
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.xmlchemy import OxmlElement
+from pptx.util import Inches, Pt
+
+# Default neutral academic palette (override per project/institution)
+PALETTE_DEFAULT = {
+    "primary": RGBColor(0x94, 0x07, 0x0A),      # PKU Red / Crimson accent
+    "primary_soft": RGBColor(0xFA, 0xF0, 0xF0),
+    "dark": RGBColor(0x1F, 0x29, 0x37),
+    "body": RGBColor(0x37, 0x41, 0x51),
+    "muted": RGBColor(0x6B, 0x72, 0x80),
+    "footer": RGBColor(0x8A, 0x94, 0xA6),
+    "slate": RGBColor(0x2C, 0x4A, 0x6E),
+    "slate_soft": RGBColor(0xEE, 0xF2, 0xF6),
+    "jade": RGBColor(0x1E, 0x6B, 0x52),
+    "jade_soft": RGBColor(0xEC, 0xF6, 0xF2),
+    "amber": RGBColor(0xB4, 0x69, 0x0E),
+    "rule": RGBColor(0xE5, 0xE7, 0xEB),
+    "faint_rule": RGBColor(0xED, 0xEF, 0xF2),
+    "white": RGBColor(0xFF, 0xFF, 0xFF),
+}
+
+DEFAULT_SERIF = "Source Han Serif SC"
+DEFAULT_SANS = "Source Han Sans SC"
+DEFAULT_NUM = "Arial"
+
+SUB_SUP_RE = re.compile(r"(_\{[^}]+\}|\^\{[^}]+\})")
+DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def set_run_fonts(run, latin: str, ea: str, baseline: int = 0) -> None:
+    """Explicitly set a:latin, a:ea, and a:cs typefaces plus optional baseline offset."""
+    rPr = run._r.get_or_add_rPr()
+    if baseline != 0:
+        rPr.set("baseline", str(baseline))
+    for tag, face in (("a:latin", latin), ("a:ea", ea), ("a:cs", latin)):
+        local = tag.split(":")[1]
+        for child in list(rPr):
+            if child.tag == f"{{{DRAWINGML_NS}}}{local}":
+                rPr.remove(child)
+        el = OxmlElement(tag)
+        el.set("typeface", face)
+        rPr.append(el)
+
+
+def style_run(
+    run,
+    size_pt: float,
+    color: RGBColor,
+    bold: bool = False,
+    font_mode: str = "sans",
+    baseline: int = 0,
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+) -> None:
+    """
+    Apply consistent typography to a PowerPoint run.
+    font_mode:
+      - "sans":  sans_font for BOTH a:latin and a:ea (prevents PowerPoint fallback on mixed text)
+      - "serif": serif_font for BOTH a:latin and a:ea
+      - "num":   num_font for a:latin + sans_font for a:ea (for pure indices/numbers/KPIs)
+    """
+    run.font.size = Pt(size_pt)
+    run.font.color.rgb = color
+    run.font.bold = bold
+    if font_mode == "serif":
+        run.font.name = serif_font
+        set_run_fonts(run, serif_font, serif_font, baseline=baseline)
+    elif font_mode == "num":
+        run.font.name = num_font
+        set_run_fonts(run, num_font, sans_font, baseline=baseline)
+    else:
+        run.font.name = sans_font
+        set_run_fonts(run, sans_font, sans_font, baseline=baseline)
+
+
+def append_formatted_text(
+    paragraph,
+    text: str,
+    size_pt: float,
+    color: RGBColor,
+    bold: bool = False,
+    font_mode: str = "sans",
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+) -> None:
+    """Parse lightweight _{sub} and ^{sup} markers into native PowerPoint runs."""
+    pos = 0
+    for m in SUB_SUP_RE.finditer(text):
+        if m.start() > pos:
+            r = paragraph.add_run()
+            r.text = text[pos : m.start()]
+            style_run(r, size_pt, color, bold=bold, font_mode=font_mode,
+                      serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+        tok = m.group(0)
+        r = paragraph.add_run()
+        r.text = tok[2:-1]
+        base = -25000 if tok.startswith("_") else 30000
+        style_run(r, size_pt, color, bold=bold, font_mode=font_mode, baseline=base,
+                  serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+        pos = m.end()
+    if pos < len(text):
+        r = paragraph.add_run()
+        r.text = text[pos:]
+        style_run(r, size_pt, color, bold=bold, font_mode=font_mode,
+                  serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+
+
+def add_textbox(
+    slide,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    text: str = "",
+    size_pt: float = 14,
+    color: RGBColor = PALETTE_DEFAULT["dark"],
+    bold: bool = False,
+    font_mode: str = "sans",
+    align=PP_ALIGN.LEFT,
+    valign=MSO_ANCHOR.TOP,
+    line_spacing: float = 1.25,
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+):
+    tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = valign
+    tf.margin_left = Inches(0.03)
+    tf.margin_right = Inches(0.03)
+    tf.margin_top = Inches(0.02)
+    tf.margin_bottom = Inches(0.02)
+    if text:
+        for idx, line in enumerate(text.split("\n")):
+            p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
+            p.alignment = align
+            p.line_spacing = line_spacing
+            append_formatted_text(
+                p, line, size_pt, color, bold=bold, font_mode=font_mode,
+                serif_font=serif_font, sans_font=sans_font, num_font=num_font,
+            )
+    return tb
+
+
+def add_rule(slide, x: float, y: float, w: float, h: float = 0.014, color: RGBColor = PALETTE_DEFAULT["rule"]):
+    sh = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    sh.fill.solid()
+    sh.fill.fore_color.rgb = color
+    sh.line.fill.background()
+    return sh
+
+
+def add_editorial_item(
+    slide,
+    x: float,
+    y: float,
+    w: float,
+    num_str: str,
+    heading: str,
+    body: str,
+    accent: RGBColor = PALETTE_DEFAULT["primary"],
+    head_size: float = 14.0,
+    body_size: float = 12.0,
+    bottom_rule: bool = False,
+    item_h: float = 1.45,
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+) -> None:
+    """Open editorial numbered block directly on white canvas (no left-stripe boxes)."""
+    add_textbox(slide, x, y, 0.50, 0.34, num_str, size_pt=14, color=accent, bold=True,
+                font_mode="num", serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+    add_textbox(slide, x + 0.48, y, w - 0.48, 0.34, heading, size_pt=head_size,
+                color=PALETTE_DEFAULT["dark"], bold=True, font_mode="sans",
+                serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+    add_textbox(slide, x + 0.48, y + 0.38, w - 0.48, max(0.35, item_h - 0.42), body,
+                size_pt=body_size, color=PALETTE_DEFAULT["body"], font_mode="sans",
+                line_spacing=1.32, serif_font=serif_font, sans_font=sans_font, num_font=num_font)
+    if bottom_rule:
+        add_rule(slide, x, y + item_h - 0.04, w, h=0.012, color=PALETTE_DEFAULT["rule"])
+
+
+def set_cell_borders(cell, top=None, bottom=None, left=None, right=None) -> None:
+    """Set academic three-line table cell borders. Each spec is None or (width_pt, 'RRGGBB')."""
+    tcPr = cell._tc.get_or_add_tcPr()
+    for side, spec in (("lnT", top), ("lnB", bottom), ("lnL", left), ("lnR", right)):
+        for child in list(tcPr):
+            if child.tag == f"{{{DRAWINGML_NS}}}{side}":
+                tcPr.remove(child)
+        ln = OxmlElement(f"a:{side}")
+        if spec is None:
+            ln.append(OxmlElement("a:noFill"))
+        else:
+            width_pt, hex_col = spec
+            ln.set("w", str(int(width_pt * 12700)))
+            sf = OxmlElement("a:solidFill")
+            clr = OxmlElement("a:srgbClr")
+            clr.set("val", hex_col)
+            sf.append(clr)
+            ln.append(sf)
+        tcPr.append(ln)
+
+
+def add_three_line_table(
+    slide,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    rows: Sequence[Sequence[str]],
+    col_widths: Optional[Sequence[float]] = None,
+    highlight_rows: Iterable[int] = (),
+    center_cols: Iterable[int] = (),
+    font_size: float = 11.6,
+    accent: RGBColor = PALETTE_DEFAULT["primary"],
+    accent_soft: RGBColor = PALETTE_DEFAULT["primary_soft"],
+    sans_font: str = DEFAULT_SANS,
+):
+    """Add a clean academic three-line table with native _{}/^{} support."""
+    n_rows, n_cols = len(rows), len(rows[0])
+    tbl = slide.shapes.add_table(n_rows, n_cols, Inches(x), Inches(y), Inches(w), Inches(h)).table
+    if col_widths:
+        for ci, cw in enumerate(col_widths):
+            tbl.columns[ci].width = Inches(cw)
+    hl = set(highlight_rows)
+    cc = set(center_cols)
+    for ri, row in enumerate(rows):
+        for ci, val in enumerate(row):
+            cell = tbl.cell(ri, ci)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = accent_soft if ri in hl else PALETTE_DEFAULT["white"]
+            top_b = (1.5, "1F2937") if ri == 0 else None
+            if ri == 0:
+                bot_b = (0.9, "4B5563")
+            elif ri == n_rows - 1:
+                bot_b = (1.5, "1F2937")
+            else:
+                bot_b = (0.4, "E5E7EB")
+            set_cell_borders(cell, top=top_b, bottom=bot_b, left=None, right=None)
+            p = cell.text_frame.paragraphs[0]
+            p.alignment = PP_ALIGN.CENTER if ci in cc else PP_ALIGN.LEFT
+            col = accent if ri in hl else PALETTE_DEFAULT["dark"]
+            append_formatted_text(p, val, font_size, col, bold=(ri == 0 or ri in hl or ci in cc),
+                                  font_mode="sans", sans_font=sans_font)
+    return tbl
+
+
+def add_chrome(
+    slide,
+    section_tag: str,
+    title: str,
+    page_label: str,
+    footer_ref: str = "",
+    logo_path: Optional[Path] = None,
+    primary: RGBColor = PALETTE_DEFAULT["primary"],
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+) -> None:
+    """Standard editorial white header + reference footer (empty footer when no source)."""
+    add_rule(slide, 0, 0, 13.333, h=0.070, color=primary)
+    add_textbox(slide, 0.650, 0.220, 6.50, 0.32, section_tag, size_pt=14, color=primary,
+                bold=True, font_mode="serif", serif_font=serif_font, sans_font=sans_font)
+    add_textbox(slide, 0.650, 0.517, 10.20, 0.54, title, size_pt=25, color=PALETTE_DEFAULT["dark"],
+                bold=True, font_mode="sans", serif_font=serif_font, sans_font=sans_font)
+    if logo_path and Path(logo_path).exists():
+        slide.shapes.add_picture(str(logo_path), Inches(11.280), Inches(0.280), width=Inches(1.420))
+    add_rule(slide, 0.650, 1.140, 12.050, h=0.012, color=PALETTE_DEFAULT["rule"])
+
+    add_rule(slide, 0.650, 7.020, 12.050, h=0.010, color=PALETTE_DEFAULT["faint_rule"])
+    if footer_ref:
+        add_textbox(slide, 0.650, 7.080, 10.40, 0.28, footer_ref, size_pt=9.5,
+                    color=PALETTE_DEFAULT["footer"], font_mode="sans", sans_font=sans_font)
+    add_textbox(slide, 11.400, 7.070, 1.30, 0.28, page_label, size_pt=10, color=primary,
+                bold=True, font_mode="num", align=PP_ALIGN.RIGHT, num_font=num_font, sans_font=sans_font)
+
+
+def add_image_fit(slide, img_path: Path, x: float, y: float, max_w: float, max_h: float):
+    """Embed image centered inside (x, y, max_w, max_h) preserving aspect ratio."""
+    with Image.open(img_path) as im:
+        iw, ih = im.size
+    aspect = iw / ih
+    if max_w / max_h > aspect:
+        h = max_h
+        w = h * aspect
+    else:
+        w = max_w
+        h = w / aspect
+    cx = x + (max_w - w) / 2
+    cy = y + (max_h - h) / 2
+    return slide.shapes.add_picture(str(img_path), Inches(cx), Inches(cy), width=Inches(w), height=Inches(h))
+
+
+def add_notes(slide, text: str) -> None:
+    slide.notes_slide.notes_text_frame.text = text.strip()
+
+
+def clear_slide_shapes(slide) -> None:
+    """Remove all shapes on an existing slide for in-place incremental rebuilds."""
+    spTree = slide.shapes._spTree
+    for child in list(spTree):
+        tag = child.tag.split("}")[-1]
+        if tag in ("sp", "pic", "graphicFrame", "grpSp", "cxnSp"):
+            spTree.remove(child)
+
+
+def composite_cover_scrim(
+    src_image: Path,
+    out_image: Path,
+    rgb_left: Tuple[int, int, int] = (102, 6, 10),
+    rgb_right: Tuple[int, int, int] = (126, 10, 14),
+    size: Tuple[int, int] = (1920, 1080),
+) -> Path:
+    """Crop/resize a template photo to 16:9 and overlay a smooth horizontal dark scrim for text contrast."""
+    src = Image.open(src_image).convert("RGBA")
+    tw, th = size
+    sw, sh = src.size
+    scale = max(tw / sw, th / sh)
+    nw, nh = int(sw * scale), int(sh * scale)
+    src = src.resize((nw, nh), Image.Resampling.LANCZOS)
+    left, top = (nw - tw) // 2, (nh - th) // 2
+    base = src.crop((left, top, left + tw, top + th))
+
+    overlay = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
+    px = overlay.load()
+    for x in range(tw):
+        t = x / max(1, tw - 1)
+        alpha = int(238 * (1 - 0.36 * (t ** 1.25)))
+        r = int(rgb_left[0] + (rgb_right[0] - rgb_left[0]) * t)
+        g = int(rgb_left[1] + (rgb_right[1] - rgb_left[1]) * t)
+        b = int(rgb_left[2] + (rgb_right[2] - rgb_left[2]) * t)
+        for y in range(th):
+            px[x, y] = (r, g, b, alpha)
+
+    out_image.parent.mkdir(parents=True, exist_ok=True)
+    Image.alpha_composite(base, overlay).convert("RGB").save(out_image, quality=92)
+    return out_image
+
+
+def clean_watermark_alpha(src_image: Path, out_image: Path, tint_rgb=(255, 255, 255)) -> Path:
+    """Strip uniform translucent background haze and top seam edge from watermark PNGs."""
+    im = Image.open(src_image).convert("RGBA")
+    arr = im.load()
+    w, h = im.size
+    bg_a = arr[0, 0][3]
+    for y in range(h):
+        fade = min(1.0, y / max(1, h * 0.15))
+        for x in range(w):
+            _, _, _, a = arr[x, y]
+            eff_a = max(0, a - bg_a - 6)
+            eff_a = int(min(255, eff_a * 0.95) * fade)
+            arr[x, y] = (tint_rgb[0], tint_rgb[1], tint_rgb[2], eff_a)
+    out_image.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out_image)
+    return out_image
+
+
+def crop_white_bg(src_image: Path, out_image: Path, threshold: int = 240, alpha_scale: float = 0.85, pad: int = 8) -> Path:
+    """Convert near-white background to transparent and tight-crop around non-white artwork."""
+    im = Image.open(src_image).convert("RGBA")
+    datas = im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
+    new_data = []
+    min_x, min_y, max_x, max_y = im.width, im.height, 0, 0
+    for idx, (r, g, b, a) in enumerate(datas):
+        if r > threshold and g > threshold and b > threshold:
+            new_data.append((255, 255, 255, 0))
+        else:
+            new_data.append((r, g, b, int(a * alpha_scale)))
+            x = idx % im.width
+            y = idx // im.width
+            if x < min_x: min_x = x
+            if x > max_x: max_x = x
+            if y < min_y: min_y = y
+            if y > max_y: max_y = y
+    im.putdata(new_data)
+    if max_x >= min_x and max_y >= min_y:
+        box = (max(0, min_x - pad), max(0, min_y - pad), min(im.width, max_x + pad), min(im.height, max_y + pad))
+        im = im.crop(box)
+    out_image.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out_image)
+    return out_image
+
+
+def configure_matplotlib_cjk(sans_font: str = DEFAULT_SANS, serif_font: str = DEFAULT_SERIF):
+    """Register installed Source Han / Noto CJK fonts and configure STIX mathtext."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.font_manager as fm
+    import matplotlib.pyplot as plt
+
+    for pattern in (
+        "/Library/Fonts/SourceHan*.otf",
+        "/Library/Fonts/SourceHan*.ttf",
+        str(Path.home() / "Library/Fonts/SourceHan*.otf"),
+        "/usr/share/fonts/**/NotoSansCJK*.ttc",
+        "/usr/share/fonts/**/NotoSerifCJK*.ttc",
+    ):
+        for fp in glob.glob(pattern, recursive=True):
+            try:
+                fm.fontManager.addfont(fp)
+            except Exception:
+                pass
+
+    plt.rcParams.update({
+        "font.sans-serif": [sans_font, "Noto Sans CJK SC", "Hiragino Sans GB", "Heiti SC", "DejaVu Sans"],
+        "font.serif": [serif_font, "Noto Serif CJK SC", "Songti SC", "Georgia", "DejaVu Serif"],
+        "axes.unicode_minus": False,
+        "mathtext.fontset": "stix",
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "savefig.facecolor": "white",
+        "savefig.dpi": 300,
+    })
+    return plt, fm

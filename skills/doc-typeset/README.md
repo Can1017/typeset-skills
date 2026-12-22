@@ -1,0 +1,134 @@
+# doc-typeset
+
+> 本技能隶属于 [typeset-skills](../../README.md) 仓库，可独立下载使用，也可与姊妹技能 [ppt-typeset](../ppt-typeset/README.md) 一同安装。
+
+面向中文与中英双语的写作与排版工具：输入一段需求、Markdown 稿件或参考范文，交付适合打印阅读的 **PDF** 与可编辑 **Word（DOCX）**。既可作为本地 CLI 独立使用，也可安装为 Agent Skill 供 AI 自动撰稿、校对并排版。
+
+| 内置讲义版（`editorial` + `surface` 无框提示块） | 套用研讨课版式（`--template examples/seminar.json`） |
+|:---:|:---:|
+| [![内置讲义版首页](docs/previews/lesson.png)](docs/previews/lesson.png) | [![研讨课模板首页](docs/previews/seminar.png)](docs/previews/seminar.png) |
+
+---
+
+## 快速开始
+
+依赖 [uv](https://docs.astral.sh/uv/) 与 [Pandoc](https://pandoc.org/installing.html)（Linux 建议预装 `fonts-noto-cjk` 与 `fonts-stix`；系统或用户字体目录中的霞鹜文楷会自动识别）。
+
+```bash
+# 1. 克隆仓库并试跑内置示例（同时输出 PDF 与 DOCX）
+git clone https://github.com/Can1017/typeset-skills.git
+cd typeset-skills/skills/doc-typeset
+uv run scripts/build_doc.py examples/lesson.md -o out/lesson
+
+# 2. 单独安装本技能为 AI Agent Skill（重启会话后调用 /doc-typeset）
+bash ../../install.sh doc-typeset
+# 或使用 skills CLI 单独拉取：
+# npx skills add Can1017/typeset-skills --skill doc-typeset
+```
+
+> 只需单格式时追加 `--format pdf` 或 `--format docx`；仅做单页试看时改用 `--preview out/page.png`。
+
+---
+
+## 四个核心场景示例
+
+覆盖讲义、论文、试卷与模板/填表 95% 的日常用法——左侧是给 AI 的自然语言指令，右侧是对应的最小可执行命令。
+
+### 1. 课程讲义与复习笔记（预设 + 字体 + 无框提示块）
+
+- **对 AI 说**：“把这份笔记排成课程讲义 PDF，用典雅书刊字体和无框暖纸提示块，带可点击目录。”
+- **YAML 稿件头**（放在 Markdown 顶部，按需删减）：
+
+```yaml
+---
+title: 《算法分析与设计》核心考点精讲
+author: 课程复习整理
+date: 2026-12-18
+preset: notes           # notes | academic | tech | exam | memo
+font_pack: editorial    # classic | editorial | modern | book | wenkai
+callout_style: surface  # surface | hanging | rule | frame | leftbar
+toc: true
+---
+```
+
+- **终端命令**：
+
+```bash
+uv run scripts/build_doc.py examples/lesson.md --format pdf --font-pack book --callout-style rule -o out/notes
+```
+
+### 2. 学术报告与论文（图表交叉引用 + BibTeX 文献）
+
+- **对 AI 说**：“按学术规范排版，自动编号公式和图表，并用本地 `.bib` 文件生成参考文献。”
+- **终端命令**：
+
+```bash
+uv run scripts/check_draft.py examples/research.md --bibliography examples/sample.bib --strict
+uv run scripts/build_doc.py examples/research.md --crossrefs --bibliography examples/sample.bib -o out/paper
+```
+
+### 3. 测验试卷与答案分页（显式分页）
+
+- **对 AI 说**：“出一套 20 分随堂练习，纯黑印刷风，参考答案与评分标准另起一页。”
+- **写法要点**：在答案标题前单独放一行 `<!-- pagebreak -->`（PDF 与 Word 同步分页）。
+- **终端命令**：
+
+```bash
+uv run scripts/build_doc.py examples/practice_exam.md -o out/exam
+```
+
+### 4. 套用范文版式或填写固定 Word 表单
+
+- **借用范文样式**（支持 `.docx` / `.dotx` / 文本型 `.pdf` / `.json`，不带入范文旧正文）：
+
+```bash
+uv run scripts/build_doc.py examples/lesson.md --template ref.docx --deep-template --save-layout @课程模板 -o out/styled
+```
+
+- **保留原 Word 校徽与表格，仅填充 `{{字段名}}`**：参见 [固定表单操作指南](references/template_workflow.md#填写固定-word-表单)。
+
+---
+
+## 排字选型速览
+
+### 5 套内置字体方案（`--font-pack` / `font_pack`）
+
+| 方案 | 字体组合 | 默认适用场景 |
+|---|---|---|
+| `classic` | 国标宋体正文 + 黑体标题 | 论文、闭卷试卷（`academic`、`exam` 默认） |
+| `editorial` | Charter / 思源宋体 + 思源黑体 + 霞鹜文楷引文 | 讲义、综述、复习全书（`notes` 默认） |
+| `modern` | 全思源黑体 + 等宽代码 | 技术方案、单页速记（`tech`、`memo` 默认） |
+| `book` | 全衬线宋体 + 霞鹜文楷引文 | 人文报告、书稿式长文 |
+| `wenkai` | 霞鹜文楷正文 + 思源黑体标题 | 个人学习手记、轻阅读笔记 |
+
+> 支持在 YAML 中单项覆盖 `body_font`、`heading_font`、`quote_font`、`code_font`、`math_font`，也可用 `--compare classic,editorial,wenkai --preview out/compare.png` 一键横向对比多版首页。
+
+### 5 种印刷级提示块（`--callout-style` / `callout_style`）
+
+Markdown 使用标准 `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `[!CAUTION]`，默认采用 **`surface`（无框暖纸底纹 + `◆` 微符号）** 替代传统左竖线框：
+
+[![四种印刷级提示块样式实渲染对比](docs/previews/callouts.png)](docs/previews/callouts.png)
+
+---
+
+## 文档导航
+
+| 文档 | 内容说明 |
+|---|---|
+| [AI 执行手册（SKILL.md）](SKILL.md) | Agent 触发条件、决策路由、执行闭环与交付硬规则 |
+| [写作实例与样张](docs/examples.md) | 备忘录、讲义、试卷、文献引用的完整原稿与渲染图 |
+| [模板与固定表单](references/template_workflow.md) | 从 Word / PDF 范文提取版式、命名模板管理与 `fill_docx.py` 填表 |
+| [高级功能与验收](references/advanced.md) | 多版预览、`--balance` 智能分页、Word 原生导出、交叉引用与成品核验 |
+| [日常写作与排错](references/daily_writing.md) | 作业要求核对（`review_writing.py`）、润色比对与 [Typst 中文排错表](references/typst_cn_pitfalls.md) |
+| [自动化测试](docs/testing.md) | 端到端场景测试说明与完整参数（`uv run scripts/build_doc.py --help`） |
+
+
+### 表格和改版复核
+
+Typst 输出会按列为长英文词预留宽度，对超过单元格宽度的长词提供换行机会。`--balance` 会在短尾页出现时试排末章或分节，只有内容和跳转校验通过、版面评分提高时才采用候选版。
+
+```sh
+uv run scripts/inspect_pdf.py new.pdf --baseline old.pdf --report check.json --out-dir previews --sheet
+```
+
+`visual_changes` 列出新增、删除、尺寸变化和像素有差异的物理页。像素范围按 72 dpi 计算，原点在左上角。正常修订也会产生变化，因此视觉差异本身不会触发 `--strict`。三线表的相邻列疑似叠字会触发复核。无框表、跨列合并、数学公式和复杂底图仍应目视确认。

@@ -1,5 +1,5 @@
 ---
-name: cn-doc-typeset
+name: doc-typeset
 description: >-
   撰写、修订和排版中文或中英双语报告、方案、讲义、试卷与论文；支持审核作业要求、核对引用与修订差异，
   交付 Markdown、Word、PDF 成品，借用 Word/PDF 范文版式，或填写含占位符的 DOCX 表单。
@@ -7,7 +7,7 @@ description: >-
   Skip for ordinary chat rewrites, arbitrary PDF editing, or tracked changes on an existing Word file.
 ---
 
-# cn-doc-typeset · AI 执行手册
+# doc-typeset · AI 执行手册
 
 > **路径约定**：始终从本 `SKILL.md` 所在目录执行 `uv run scripts/...`；输入/输出文件使用绝对路径并写回用户项目目录；绝不覆盖原始输入或范文。
 

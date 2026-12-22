@@ -9,22 +9,24 @@ permissions:
   contents: read
 
 jobs:
-  test-linux:
+  test-doc-typeset:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install LibreOffice and CJK fonts
+      - name: Install LibreOffice Writer and CJK fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-writer fonts-noto-cjk fonts-liberation
       - uses: astral-sh/setup-uv@v5
       - name: Prepare tools
+        working-directory: skills/doc-typeset
         run: |
           uv venv --python 3.12
           uv pip install pypandoc-binary typst python-docx pypdf pypdfium2 pillow pymupdf
           .venv/bin/python -c 'import pypandoc; print("PANDOC_BIN=" + pypandoc.get_pandoc_path())' >> "$GITHUB_ENV"
-      - name: Test document builds, layouts and forms
+      - name: Test doc-typeset builds, layouts and forms
+        working-directory: skills/doc-typeset
         run: |
           .venv/bin/python tests/run_smoke_tests.py
           .venv/bin/python tests/test_template.py
@@ -33,3 +35,23 @@ jobs:
           .venv/bin/python tests/test_advanced.py
           .venv/bin/python tests/test_review.py
           .venv/bin/python tests/test_tables.py
+
+  test-ppt-typeset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LibreOffice Impress and CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-impress fonts-noto-cjk fonts-liberation
+      - uses: astral-sh/setup-uv@v5
+      - name: Prepare tools
+        working-directory: skills/ppt-typeset
+        run: |
+          uv venv --python 3.12
+          uv pip install python-pptx matplotlib pillow pymupdf
+      - name: Test ppt-typeset build, audit, style inspection and rendering
+        working-directory: skills/ppt-typeset
+        run: |
+          .venv/bin/python tests/test_ppt_skill.py

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Automated regression tests for the standalone ppt-typeset skill."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from pptx import Presentation
+from pptx.util import Inches, Pt
+
+SKILL_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = SKILL_ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import check_pptx  # noqa: E402
+import extract_template  # noqa: E402
+import inspect_style  # noqa: E402
+import ppt_kit as kit  # noqa: E402
+
+
+def test_demo_deck_passes_strict_audit():
+    with tempfile.TemporaryDirectory() as td:
+        out_pptx = Path(td) / "demo.pptx"
+        res = subprocess.run(
+            [sys.executable, str(SKILL_ROOT / "examples" / "demo_deck.py"), "-o", str(out_pptx)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out_pptx.exists(), res.stdout
+        rep = check_pptx.audit_pptx(out_pptx, forbid_fonts={"Georgia", "Calibri"}, max_chars_per_slide=340, require_notes=True)
+        assert rep["total_slides"] == 3
+        assert rep["errors"] == 0, f"Unexpected errors: {rep['issues']}"
+        assert rep["warnings"] == 0, f"Unexpected warnings: {rep['issues']}"
+
+
+def test_audit_catches_font_math_cliche_and_missing_notes():
+    with tempfile.TemporaryDirectory() as td:
+        bad_pptx = Path(td) / "bad.pptx"
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+        s = prs.slides.add_slide(prs.slide_layouts[6])
+        tb = s.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(2))
+        p = tb.text_frame.paragraphs[0]
+        r = p.add_run()
+        r.text = "痛点直击：验证 y = F_P(x) 且误差 < 2^-85，点击此处输入"
+        r.font.size = Pt(14)
+        # Deliberately set mismatched latin vs ea + forbidden Georgia
+        kit.set_run_fonts(r, latin="Georgia", ea="Source Han Sans SC")
+        prs.save(str(bad_pptx))
+
+        rep = check_pptx.audit_pptx(bad_pptx, forbid_fonts={"Georgia"}, max_chars_per_slide=340, require_notes=True)
+        codes = {i["code"] for i in rep["issues"]}
+        assert "FORBIDDEN_FONT" in codes
+        assert "CJK_LATIN_MISMATCH" in codes
+        assert "RAW_MATH_MARKUP" in codes
+        assert "PLACEHOLDER_TEXT" in codes
+        assert "AI_CLICHE" in codes
+        assert "MISSING_NOTES" in codes
+
+
+def test_inspect_style_and_extract_template():
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        demo_pptx = td_p / "demo.pptx"
+        subprocess.run(
+            [sys.executable, str(SKILL_ROOT / "examples" / "demo_deck.py"), "-o", str(demo_pptx)],
+            check=True,
+            capture_output=True,
+        )
+
+        # Test inspect_style
+        style_json = td_p / "style.json"
+        res = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "inspect_style.py"), str(demo_pptx), "--slides", "2", "--json", str(style_json)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        data = json.loads(style_json.read_text(encoding="utf-8"))
+        assert "2" in data["slides"]
+        assert len(data["slides"]["2"]) >= 5
+
+        # Test extract_template (demo slide 3 embeds a PNG chart)
+        ext_dir = td_p / "extracted"
+        info = extract_template.extract_template(demo_pptx, ext_dir, make_sheet=True)
+        assert info["slides"] == 3
+        assert len(info["media"]) >= 1
+        assert (ext_dir / "contact_sheet.jpg").exists()
+
+
+def test_render_preview_if_engine_available():
+    has_lo = bool(shutil.which("soffice") or shutil.which("libreoffice"))
+    if not has_lo:
+        # Avoid popping up PowerPoint UI in headless unit tests unless explicitly invoked
+        return
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        demo_pptx = td_p / "demo.pptx"
+        subprocess.run(
+            [sys.executable, str(SKILL_ROOT / "examples" / "demo_deck.py"), "-o", str(demo_pptx)],
+            check=True,
+            capture_output=True,
+        )
+        prev_dir = td_p / "prev"
+        subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "inspect_pptx.py"), str(demo_pptx), "--out-dir", str(prev_dir), "--engine", "libreoffice", "--sheet"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert (prev_dir / "slides_sheet.jpg").exists()
+        assert (prev_dir / "slide_03.png").exists()
+
+
+if __name__ == "__main__":
+    test_demo_deck_passes_strict_audit()
+    test_audit_catches_font_math_cliche_and_missing_notes()
+    test_inspect_style_and_extract_template()
+    test_render_preview_if_engine_available()
+    print("All ppt-typeset tests passed.")
