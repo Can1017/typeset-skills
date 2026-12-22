@@ -91,9 +91,27 @@ TODO [23]
     assert "mermaid-raw" in codes, cjk_issues
     # inspect_pdf.parse_pages supports ranges like 1-3,5
     sys.path.insert(0, str(ROOT / "scripts"))
+    import build_doc
     import inspect_pdf
 
     assert inspect_pdf.parse_pages("1-3,5,2-4", 6) == [1, 2, 3, 4, 5]
+    # .typeset.yaml project config loading (doc: overrides flat, without PyYAML)
+    cfg_dir = root / "cfg_proj"
+    cfg_dir.mkdir(exist_ok=True)
+    (cfg_dir / ".typeset.yaml").write_text(
+        "theme: black\ndoc:\n  preset: notes\n  font_pack: book\n  callout_style: rule\n",
+        encoding="utf-8",
+    )
+    loaded = build_doc.load_typeset_config(cfg_dir, section="doc")
+    assert loaded["preset"] == "notes" and loaded["font_pack"] == "book" and loaded["callout_style"] == "rule"
+    # render_mermaid_blocks skips gracefully when mmdc is unavailable
+    from unittest.mock import patch
+
+    with patch("shutil.which", return_value=None):
+        md_out, cnt, skipped = build_doc.render_mermaid_blocks(
+            "# 图\n\n```mermaid\ngraph LR\n  A-->B\n```\n", cfg_dir / "m"
+        )
+        assert cnt == 0 and skipped and "```mermaid" in md_out
 
 
 def test_short(root):

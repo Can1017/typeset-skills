@@ -355,6 +355,145 @@ def find_pandoc() -> str:
     )
 
 
+def _parse_simple_yaml(text: str, section: str = "doc") -> Dict[str, str]:
+    """Parse flat key: value plus optional top-level sections (doc:/ppt:) without PyYAML."""
+    flat: Dict[str, str] = {}
+    scoped: Dict[str, str] = {}
+    current_sec: Optional[str] = None
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        line = raw.strip()
+        if indent == 0 and line.endswith(":") and ":" not in line[:-1]:
+            current_sec = line[:-1].strip().lower()
+            continue
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        val = v.strip()
+        if val.startswith(('"', "'")):
+            end = val.rfind(val[0])
+            if end > 0:
+                val = val[1:end]
+        else:
+            val = re.split(r"\s+#", val, maxsplit=1)[0].rstrip()
+        key = k.strip().lower().replace("-", "_")
+        if indent == 0:
+            current_sec = None
+            flat[key] = val
+        elif current_sec == section:
+            scoped[key] = val
+    merged = dict(flat)
+    merged.update(scoped)
+    return merged
+
+
+def load_typeset_config(start_dir: Path, section: str = "doc") -> Dict[str, str]:
+    """Load optional user (~/.config/typeset-skills/config.yaml) and nearest project (.typeset.yaml) defaults."""
+    cfg: Dict[str, str] = {}
+    user_cfg = Path.home() / ".config" / "typeset-skills" / "config.yaml"
+    if user_cfg.is_file():
+        try:
+            cfg.update(_parse_simple_yaml(user_cfg.read_text(encoding="utf-8-sig"), section))
+        except OSError:
+            pass
+    cur = start_dir.resolve()
+    project_cfg: Optional[Path] = None
+    for _ in range(5):
+        cand = cur / ".typeset.yaml"
+        if cand.is_file():
+            project_cfg = cand
+            break
+        if (cur / ".git").exists() or cur.parent == cur:
+            break
+        cur = cur.parent
+    if project_cfg is not None:
+        try:
+            cfg.update(_parse_simple_yaml(project_cfg.read_text(encoding="utf-8-sig"), section))
+        except OSError:
+            pass
+    return cfg
+
+
+def render_mermaid_blocks(md_text: str, out_dir: Path, rel_base: Optional[Path] = None) -> Tuple[str, int, bool]:
+    """
+    Replace fenced ```mermaid blocks with rendered PNG images using local `mmdc` (never downloads).
+    Returns (updated_markdown, rendered_count, skipped_missing_mmdc).
+    """
+    lines = md_text.splitlines(keepends=True)
+    out: List[str] = []
+    i = 0
+    rendered = 0
+    skipped = False
+    mmdc_bin = shutil.which("mmdc")
+    outer_fence: Optional[Tuple[str, int]] = None
+
+    while i < len(lines):
+        raw = lines[i]
+        m = re.match(r"^\s*(`{3,}|~{3,})(.*)$", raw)
+        if outer_fence is not None:
+            out.append(raw)
+            if re.fullmatch(
+                r"\s*" + re.escape(outer_fence[0][0]) + "{" + str(outer_fence[1]) + r",}\s*",
+                raw.strip(),
+            ):
+                outer_fence = None
+            i += 1
+            continue
+        if m:
+            ticks, info = m.group(1), m.group(2).strip()
+            lang = info.split(None, 1)[0].lower() if info else ""
+            if lang == "mermaid":
+                body: List[str] = []
+                close_idx = i + 1
+                found_close = False
+                while close_idx < len(lines):
+                    if re.fullmatch(
+                        r"\s*" + re.escape(ticks[0]) + "{" + str(len(ticks)) + r",}\s*",
+                        lines[close_idx].strip(),
+                    ):
+                        found_close = True
+                        break
+                    body.append(lines[close_idx])
+                    close_idx += 1
+                if found_close and body:
+                    if not mmdc_bin:
+                        skipped = True
+                        out.extend(lines[i : close_idx + 1])
+                        i = close_idx + 1
+                        continue
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    idx = rendered + 1
+                    mmd_file = out_dir / f"mermaid_{idx}.mmd"
+                    png_file = out_dir / f"mermaid_{idx}.png"
+                    mmd_file.write_text("".join(body), encoding="utf-8")
+                    res = subprocess.run(
+                        [mmdc_bin, "-i", str(mmd_file), "-o", str(png_file), "-s", "2", "-b", "white"],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    if res.returncode == 0 and png_file.is_file() and png_file.stat().st_size > 0:
+                        rendered += 1
+                        img_ref = (
+                            os.path.relpath(png_file, rel_base).replace(os.sep, "/")
+                            if rel_base
+                            else str(png_file)
+                        )
+                        out.append(f"\n![流程图 {idx}]({img_ref})\n\n")
+                        i = close_idx + 1
+                        continue
+                    skipped = True
+                out.extend(lines[i : close_idx + (1 if found_close else 0)])
+                i = close_idx + (1 if found_close else 0)
+                continue
+            outer_fence = (ticks, len(ticks))
+        out.append(raw)
+        i += 1
+    return "".join(out), rendered, skipped
+
+
 def parse_frontmatter(md_text: str) -> Tuple[Dict[str, str], str]:
     """Extract simple YAML frontmatter key: value pairs without external PyYAML dependency."""
     meta: Dict[str, str] = {}
@@ -2167,6 +2306,7 @@ def main():
     ap.add_argument("--deep-template", action="store_true", help="从 Word 范文提取封面、页眉页脚、表格和标题编号样式")
     ap.add_argument("--refresh-toc", action="store_true", help="用 LibreOffice 实际分页回填 Word 目录")
     ap.add_argument("--pdf-engine", choices=("typst","libreoffice","word"),default="typst",help="默认 Typst，可用 LibreOffice 或 macOS Microsoft Word")
+    ap.add_argument("--no-config", action="store_true", help="忽略项目级 .typeset.yaml 与用户全局配置")
     args = ap.parse_args()
     from layout_template import library, reference, extract, save_layout
     if args.list_templates:
@@ -2239,6 +2379,30 @@ def main():
             ap.error(f"无法使用模板 {e}")
     citation_args = []
     raw = in_md.read_text(encoding="utf-8")
+    meta_early, _ = parse_frontmatter(raw)
+    if not args.no_config:
+        cfg = load_typeset_config(in_md.parent, section="doc")
+        for attr, cfg_key in (
+            ("preset", "preset"),
+            ("mode", "mode"),
+            ("theme", "theme"),
+            ("font_pack", "font_pack"),
+            ("callout_style", "callout_style"),
+            ("indent", "indent"),
+            ("toc", "toc"),
+            ("cover", "cover"),
+            ("numbering", "numbering"),
+            ("highlight", "highlight"),
+            ("header", "header"),
+        ):
+            if getattr(args, attr) == "auto" and cfg_key not in meta_early and cfg_key in cfg:
+                val = cfg[cfg_key]
+                if attr in ("toc", "cover", "numbering", "highlight", "header"):
+                    b = bool_opt(val)
+                    if b is not None:
+                        setattr(args, attr, "on" if b else "off")
+                else:
+                    setattr(args, attr, val)
     if layout and layout.get("word"):
         meta, body = parse_frontmatter(raw)
         for key in ("header","cover","numbering"):
@@ -2294,109 +2458,135 @@ def main():
         margin_lr=args.margin_lr,
         layout=layout,
     )
+    mermaid_ctx: Optional[tempfile.TemporaryDirectory] = None
+    active_md = in_md
+    staged_md_path: Optional[Path] = None
+    if re.search(r"^\s*(`{3,}|~{3,})\s*mermaid\b", raw, re.M | re.I):
+        mermaid_ctx = tempfile.TemporaryDirectory(dir=in_md.parent, prefix=".mermaid_stage_")
+        m_dir = Path(mermaid_ctx.name)
+        rendered_md, m_count, m_skipped = render_mermaid_blocks(raw, m_dir, rel_base=in_md.parent)
+        if m_count:
+            tmp_md_fd = tempfile.NamedTemporaryFile(
+                dir=in_md.parent, prefix=".tmp_mermaid_", suffix=".md", mode="w", encoding="utf-8", delete=False
+            )
+            with tmp_md_fd:
+                tmp_md_fd.write(rendered_md)
+            staged_md_path = Path(tmp_md_fd.name)
+            active_md = staged_md_path
+            raw = rendered_md
+            print(f"[Mermaid] 已使用本机 mmdc 自动渲染 {m_count} 张流程图")
+        elif m_skipped:
+            print("[Warning] 检测到 ```mermaid 代码块，但本机未安装 mmdc；请先安装 mermaid-cli 或预先转为 SVG/PNG 图片")
+
     def typeset_pdf(dest):
-        build_pdf(in_md, dest, **options)
+        build_pdf(active_md, dest, **options)
         if args.balance:
             from layout_review import balance
             sec_texts = _split_md_pagebreak_sections(raw)
             balance(
                 dest,
-                lambda path: build_pdf(in_md, path, compact=True, **options),
-                gentle_trial=lambda path: build_pdf(in_md, path, compact="gentle", **options),
+                lambda path: build_pdf(active_md, path, compact=True, **options),
+                gentle_trial=lambda path: build_pdf(active_md, path, compact="gentle", **options),
                 section_texts=sec_texts,
                 section_trial=(
                     (lambda path, base_compact, tight_map: build_pdf(
-                        in_md, path, compact=base_compact, section_tight=tight_map, **options
+                        active_md, path, compact=base_compact, section_tight=tight_map, **options
                     ))
                     if sec_texts
                     else None
                 ),
             )
 
-    if args.verify_pdf:
-        from content_check import compare_pdf
-        with tempfile.TemporaryDirectory() as folder:
-            expected = Path(folder) / "expected.pdf"
-            typeset_pdf(expected)
-            compare_pdf(expected, args.verify_pdf)
-        return
-    if args.verify_docx:
-        from content_check import compare
-        with tempfile.TemporaryDirectory() as folder:
-            expected = Path(folder) / "expected.docx"
-            build_docx(in_md, expected, check_text=True, **options)
-            compare(expected, args.verify_docx)
-        return
-    target_dir = args.preview.parent if args.preview else out_pdf.parent
-    target_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as folder:
-        need_pdf = args.format in ("both", "pdf")
-        keep_word = args.format in ("both","docx") and not args.preview
-        # Stage both formats so failed validation doesn't replace a previous output.
-        pdf = Path(folder)/"result.pdf"
-        docx = Path(folder)/"result.docx"
-        if args.compare:
-            from layout_review import gallery
-            def variant_pdf(index,name):
-                dest = Path(folder) / f"variant{index}.pdf"
-                if name in FONT_PACKS:
-                    build_pdf(in_md, dest, **dict(options, font_pack=name))
-                    return dest, name
-                try:
-                    profile = extract(reference(name))
-                except (OSError, ValueError, BadZipFile, ParseError, KeyError) as e:
-                    ap.error(f"第 {index+1} 个模板无法使用 {e}")
-                dims = dict(width=210, height=297, left=args.margin_lr, right=args.margin_lr,
-                            top=args.margin_tb, bottom=args.margin_tb)
-                dims.update(profile["page"])
-                if min(dims["width"]-dims["left"]-dims["right"],dims["height"]-dims["top"]-dims["bottom"])<40:
-                    ap.error("模板可用版心小于 40 mm")
-                profile["page"] = dims
-                print(f"Template {index+1}  {name}")
-                build_pdf(in_md,dest,**dict(options,layout=profile))
-                return dest, f"Template {index+1}"
-            gallery(args.preview, variants, args.preview_page, variant_pdf)
-            print(f"预览已保存 {args.preview}")
+    try:
+        if args.verify_pdf:
+            from content_check import compare_pdf
+            with tempfile.TemporaryDirectory() as folder:
+                expected = Path(folder) / "expected.pdf"
+                typeset_pdf(expected)
+                compare_pdf(expected, args.verify_pdf)
             return
-        if keep_word or args.pdf_engine in ("libreoffice","word"):
-            build_docx(in_md, docx, **options)
-        from_word = need_pdf and args.pdf_engine=="libreoffice"
-        if from_word or (args.refresh_toc and keep_word):
-            from word_layout import render_with_toc
-            render_with_toc(docx,pdf if from_word else Path(folder)/"word.pdf")
-        if args.pdf_engine == "word":
-            from native_word import render
-            from pdf_audit import audit
-            render(docx, pdf)
-            if args.balance:
+        if args.verify_docx:
+            from content_check import compare
+            with tempfile.TemporaryDirectory() as folder:
+                expected = Path(folder) / "expected.docx"
+                build_docx(active_md, expected, check_text=True, **options)
+                compare(expected, args.verify_docx)
+            return
+        target_dir = args.preview.parent if args.preview else out_pdf.parent
+        target_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as folder:
+            need_pdf = args.format in ("both", "pdf")
+            keep_word = args.format in ("both","docx") and not args.preview
+            # Stage both formats so failed validation doesn't replace a previous output.
+            pdf = Path(folder)/"result.pdf"
+            docx = Path(folder)/"result.docx"
+            if args.compare:
+                from layout_review import gallery
+                def variant_pdf(index,name):
+                    dest = Path(folder) / f"variant{index}.pdf"
+                    if name in FONT_PACKS:
+                        build_pdf(active_md, dest, **dict(options, font_pack=name))
+                        return dest, name
+                    try:
+                        profile = extract(reference(name))
+                    except (OSError, ValueError, BadZipFile, ParseError, KeyError) as e:
+                        ap.error(f"第 {index+1} 个模板无法使用 {e}")
+                    dims = dict(width=210, height=297, left=args.margin_lr, right=args.margin_lr,
+                                top=args.margin_tb, bottom=args.margin_tb)
+                    dims.update(profile["page"])
+                    if min(dims["width"]-dims["left"]-dims["right"],dims["height"]-dims["top"]-dims["bottom"])<40:
+                        ap.error("模板可用版心小于 40 mm")
+                    profile["page"] = dims
+                    print(f"Template {index+1}  {name}")
+                    build_pdf(active_md,dest,**dict(options,layout=profile))
+                    return dest, f"Template {index+1}"
+                gallery(args.preview, variants, args.preview_page, variant_pdf)
+                print(f"预览已保存 {args.preview}")
+                return
+            if keep_word or args.pdf_engine in ("libreoffice","word"):
+                build_docx(active_md, docx, **options)
+            from_word = need_pdf and args.pdf_engine=="libreoffice"
+            if from_word or (args.refresh_toc and keep_word):
+                from word_layout import render_with_toc
+                render_with_toc(docx,pdf if from_word else Path(folder)/"word.pdf")
+            if args.pdf_engine == "word":
+                from native_word import render
+                from pdf_audit import audit
+                render(docx, pdf)
+                if args.balance:
+                    from layout_review import balance_word
+                    balance_word(docx,pdf,render)
+                for row in audit(pdf)["pages"]:
+                    if row["warnings"]:
+                        print(f"Word 第 {row['page']} 页待复核", *row["warnings"])
+            elif from_word and args.balance:
                 from layout_review import balance_word
-                balance_word(docx,pdf,render)
-            for row in audit(pdf)["pages"]:
-                if row["warnings"]:
-                    print(f"Word 第 {row['page']} 页待复核", *row["warnings"])
-        elif from_word and args.balance:
-            from layout_review import balance_word
-            balance_word(docx,pdf,render_with_toc)
-        elif need_pdf and not from_word:
-            typeset_pdf(pdf)
-        if args.preview:
-            import pymupdf
-            with pymupdf.open(pdf) as src:
-                if args.preview_page > len(src):
-                    ap.error(f"只有 {len(src)} 页")
-                src[args.preview_page-1].get_pixmap(matrix=pymupdf.Matrix(1.7,1.7)).save(str(args.preview))
-                print(f"预览第 {args.preview_page} 页，共 {len(src)} 页  {args.preview}")
-            return
-        for enabled,source,target in [(keep_word,docx,out_docx),(need_pdf,pdf,out_pdf)]:
-            if enabled:
-                with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as temp:
-                    staged = Path(temp.name)
-                try:
-                    shutil.copyfile(source, staged)
-                    staged.replace(target)
-                finally:
-                    staged.unlink(missing_ok=True)
-                print(f"已生成 {target}")
+                balance_word(docx,pdf,render_with_toc)
+            elif need_pdf and not from_word:
+                typeset_pdf(pdf)
+            if args.preview:
+                import pymupdf
+                with pymupdf.open(pdf) as src:
+                    if args.preview_page > len(src):
+                        ap.error(f"只有 {len(src)} 页")
+                    src[args.preview_page-1].get_pixmap(matrix=pymupdf.Matrix(1.7,1.7)).save(str(args.preview))
+                    print(f"预览第 {args.preview_page} 页，共 {len(src)} 页  {args.preview}")
+                return
+            for enabled,source,target in [(keep_word,docx,out_docx),(need_pdf,pdf,out_pdf)]:
+                if enabled:
+                    with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as temp:
+                        staged = Path(temp.name)
+                    try:
+                        shutil.copyfile(source, staged)
+                        staged.replace(target)
+                    finally:
+                        staged.unlink(missing_ok=True)
+                    print(f"已生成 {target}")
+    finally:
+        if staged_md_path and staged_md_path.exists():
+            staged_md_path.unlink(missing_ok=True)
+        if mermaid_ctx is not None:
+            mermaid_ctx.cleanup()
 
 
 if __name__ == "__main__":

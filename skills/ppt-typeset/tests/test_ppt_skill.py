@@ -303,6 +303,63 @@ def test_theme_fonts_raster_font_audit_and_manage_slides():
         assert len(w_bad) >= 2 and all(w["code"] == "FONT_SUBSTITUTION" for w in w_bad)
 
 
+def test_palettes_typeset_config_and_svg2pptx():
+    import office_check
+    import svg2pptx
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        # 1. All named palettes resolve cleanly
+        for name in ("crimson", "swiss_slate", "deep_navy", "forest_jade", "warm_paper", "charcoal_amber"):
+            p = kit.get_palette(name)
+            assert "primary" in p and "primary_soft" in p
+
+        # 2. Project .typeset.yaml config loading (scoped ppt: overrides flat)
+        (td_p / ".typeset.yaml").write_text(
+            "author: 测试作者\nppt:\n  palette: deep_navy\n  style: business\n",
+            encoding="utf-8",
+        )
+        sub = td_p / "nested"
+        sub.mkdir()
+        cfg = kit.load_typeset_config(sub, section="ppt")
+        assert cfg["palette"] == "deep_navy" and cfg["style"] == "business" and cfg["author"] == "测试作者"
+
+        # 3. svg2pptx compiles canonical SVG flowchart into native clickable PowerPoint shapes
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180">'
+            '<rect x="20" y="40" width="150" height="80" rx="10" fill="#EEF2F6" stroke="#2C4A6E" stroke-width="2"/>'
+            '<text x="95" y="88" font-size="16" font-weight="bold" text-anchor="middle" fill="#1F2937">输入提示词</text>'
+            '<line x1="170" y1="80" x2="245" y2="80" stroke="#94070A" stroke-width="2" marker-end="url(#arr)"/>'
+            '<circle cx="290" cy="80" r="42" fill="#FAF0F0" stroke="#94070A" stroke-width="2"/>'
+            '<text x="290" y="86" font-size="15" text-anchor="middle" fill="#94070A">证明器</text>'
+            "</svg>"
+        )
+        svg_file = td_p / "arch.svg"
+        svg_file.write_text(svg, encoding="utf-8")
+        out_pptx = td_p / "svg_native.pptx"
+        subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "svg2pptx.py"),
+                str(svg_file),
+                "--title",
+                "SVG 编译为原生可编辑形状",
+                "--palette",
+                "deep_navy",
+                "-o",
+                str(out_pptx),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        assert not office_check.check(out_pptx)
+        rep = check_pptx.audit_pptx(out_pptx, forbid_fonts={"Georgia", "Calibri"})
+        assert rep["errors"] == 0, rep["issues"]
+        prs = Presentation(str(out_pptx))
+        texts = "".join(sh.text for sh in prs.slides[0].shapes if sh.has_text_frame)
+        assert "输入提示词" in texts and "证明器" in texts
+
+
 if __name__ == "__main__":
     test_demo_deck_passes_strict_audit()
     test_audit_catches_font_math_cliche_and_missing_notes()
@@ -310,4 +367,5 @@ if __name__ == "__main__":
     test_render_preview_if_engine_available()
     test_editorial_defaults_bg_overlap_and_json_stdout()
     test_theme_fonts_raster_font_audit_and_manage_slides()
+    test_palettes_typeset_config_and_svg2pptx()
     print("All ppt-typeset tests passed.")

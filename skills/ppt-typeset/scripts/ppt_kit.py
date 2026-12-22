@@ -28,10 +28,8 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
-# Default neutral academic palette (override per project/institution)
-PALETTE_DEFAULT = {
-    "primary": RGBColor(0x94, 0x07, 0x0A),  # PKU Red / Crimson accent
-    "primary_soft": RGBColor(0xFA, 0xF0, 0xF0),
+# Curated editorial & academic palettes (zero generic purple-gradient AI slop)
+_BASE_NEUTRALS = {
     "dark": RGBColor(0x1F, 0x29, 0x37),
     "body": RGBColor(0x37, 0x41, 0x51),
     "muted": RGBColor(0x6B, 0x72, 0x80),
@@ -44,7 +42,119 @@ PALETTE_DEFAULT = {
     "rule": RGBColor(0xE5, 0xE7, 0xEB),
     "faint_rule": RGBColor(0xED, 0xEF, 0xF2),
     "white": RGBColor(0xFF, 0xFF, 0xFF),
+    "canvas": RGBColor(0xFF, 0xFF, 0xFF),
 }
+
+PALETTES = {
+    "crimson": {
+        **_BASE_NEUTRALS,
+        "primary": RGBColor(0x94, 0x07, 0x0A),  # PKU / Editorial Crimson
+        "primary_soft": RGBColor(0xFA, 0xF0, 0xF0),
+    },
+    "swiss_slate": {
+        **_BASE_NEUTRALS,
+        "primary": RGBColor(0x1E, 0x3A, 0x5F),  # Swiss Editorial Slate Blue
+        "primary_soft": RGBColor(0xEE, 0xF3, 0xF8),
+        "slate": RGBColor(0x47, 0x55, 0x69),
+        "slate_soft": RGBColor(0xF1, 0xF5, 0xF9),
+    },
+    "deep_navy": {
+        **_BASE_NEUTRALS,
+        "primary": RGBColor(0x0F, 0x29, 0x42),  # Executive Deep Navy
+        "primary_soft": RGBColor(0xEB, 0xF1, 0xF7),
+        "slate": RGBColor(0x0E, 0x74, 0x90),
+        "slate_soft": RGBColor(0xEC, 0xF7, 0xF9),
+    },
+    "forest_jade": {
+        **_BASE_NEUTRALS,
+        "primary": RGBColor(0x16, 0x5B, 0x45),  # Botanical Research Jade
+        "primary_soft": RGBColor(0xEC, 0xF6, 0xF2),
+        "slate": RGBColor(0x2C, 0x4A, 0x6E),
+        "slate_soft": RGBColor(0xEE, 0xF2, 0xF6),
+    },
+    "warm_paper": {
+        **_BASE_NEUTRALS,
+        "primary": RGBColor(0x7B, 0x32, 0x20),  # Humanities Terracotta
+        "primary_soft": RGBColor(0xFA, 0xF2, 0xEE),
+        "dark": RGBColor(0x29, 0x25, 0x24),
+        "body": RGBColor(0x44, 0x40, 0x3C),
+        "rule": RGBColor(0xE7, 0xE2, 0xDA),
+        "faint_rule": RGBColor(0xF0, 0xEC, 0xE4),
+        "canvas": RGBColor(0xFC, 0xFA, 0xF6),
+    },
+    "charcoal_amber": {
+        **_BASE_NEUTRALS,
+        "primary": RGBColor(0x18, 0x18, 0x1B),  # High-Contrast Editorial Charcoal
+        "primary_soft": RGBColor(0xF4, 0xF4, 0xF5),
+        "slate": RGBColor(0xB4, 0x53, 0x09),
+        "slate_soft": RGBColor(0xFE, 0xF3, 0xC7),
+    },
+}
+
+PALETTE_DEFAULT = PALETTES["crimson"]
+
+
+def get_palette(name: str = "crimson") -> dict:
+    """Return a named curated palette (crimson | swiss_slate | deep_navy | forest_jade | warm_paper | charcoal_amber)."""
+    key = (name or "crimson").strip().lower().replace("-", "_")
+    if key not in PALETTES:
+        raise ValueError(f"Unknown palette {name!r}. Choose from: {', '.join(PALETTES)}")
+    return dict(PALETTES[key])
+
+
+def load_typeset_config(start_dir: Optional[Path] = None, section: str = "ppt") -> dict[str, str]:
+    """Load optional ~/.config/typeset-skills/config.yaml and nearest project .typeset.yaml defaults."""
+
+    def _parse(text: str) -> dict[str, str]:
+        flat: dict[str, str] = {}
+        scoped: dict[str, str] = {}
+        cur_sec: Optional[str] = None
+        for raw in text.splitlines():
+            if not raw.strip() or raw.lstrip().startswith("#"):
+                continue
+            indent = len(raw) - len(raw.lstrip(" "))
+            line = raw.strip()
+            if indent == 0 and line.endswith(":") and ":" not in line[:-1]:
+                cur_sec = line[:-1].strip().lower()
+                continue
+            if ":" not in line:
+                continue
+            k, v = line.split(":", 1)
+            val = v.strip()
+            if val.startswith(('"', "'")):
+                end = val.rfind(val[0])
+                if end > 0:
+                    val = val[1:end]
+            else:
+                val = re.split(r"\s+#", val, maxsplit=1)[0].rstrip()
+            key = k.strip().lower().replace("-", "_")
+            if indent == 0:
+                cur_sec = None
+                flat[key] = val
+            elif cur_sec == section:
+                scoped[key] = val
+        return {**flat, **scoped}
+
+    cfg: dict[str, str] = {}
+    user_cfg = Path.home() / ".config" / "typeset-skills" / "config.yaml"
+    if user_cfg.is_file():
+        try:
+            cfg.update(_parse(user_cfg.read_text(encoding="utf-8-sig")))
+        except OSError:
+            pass
+    cur = (Path(start_dir) if start_dir else Path.cwd()).resolve()
+    for _ in range(5):
+        cand = cur / ".typeset.yaml"
+        if cand.is_file():
+            try:
+                cfg.update(_parse(cand.read_text(encoding="utf-8-sig")))
+            except OSError:
+                pass
+            break
+        if (cur / ".git").exists() or cur.parent == cur:
+            break
+        cur = cur.parent
+    return cfg
 
 DEFAULT_SERIF = "Source Han Serif SC"
 DEFAULT_SANS = "Source Han Sans SC"

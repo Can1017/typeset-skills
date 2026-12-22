@@ -26,7 +26,8 @@ description: >-
 |---|---|
 | 新做汇报 | 根据听众、目标、用时确定每页要讲的结论和证据。要求充分就直接做，关键条件缺失才追问。未提供模板时用内置学术版 |
 | 用报告、论文、讲义生成 | 用 `build_slides.py` 生成抽取式初稿。读原文和讲稿文件，核对原句上下文、条件、单位、图表及引用。按听众重写讲稿和提问 |
-| 比较风格 | `--compare` 输出学术、商务、技术三种预览。可加 `--sample` 先看高密度页与数据页，再决定全稿样式 |
+| 比较风格 | `--compare` 输出学术、商务、技术三种预览（支持 `--palette crimson\|swiss_slate\|deep_navy\|forest_jade\|warm_paper\|charcoal_amber` 及 `.typeset.yaml` 预设）。可加 `--sample` 先看高密度页与数据页，再决定全稿样式 |
+| 矢量流程图转原生形状 | 用 `svg2pptx.py diagram.svg -o out/flow.pptx`（或 `svg2pptx.add_svg_diagram()`）把规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状 |
 | 严格套模板 | 用 `extract_template.py` 读母版、主题、版式与占位符。用 `--template`，默认按内容挑选，`--layout 母版号:版式号` 指定默认版式，`--layouts` 按页覆盖。保留标识与指定页脚，复核模板中旧信息 |
 | 只参考配色或图片 | `inspect_style.py` 和 `extract_template.py --sheet` 提取参考。按需调用图像处理函数，避免把原稿内容和旧备注带进新稿 |
 | 修改已手改的页面 | 始终以**磁盘上当前最新 `.pptx`** 为输入，绝不读取历史旧备份覆盖现行文件。优先用 `revise.py`（支持 `--edits` 改文字、`--images` 原位换图并自动光栅化 SVG/PDF、`--notes` 改备注）自动备份并保留所有字体、坐标与未改页字节；**严禁对用户已微调的页面调用 `clear_slide_shapes()` 清空重建**。确需整页重排前先读[排错手册](references/pptx_cn_pitfalls.md) |

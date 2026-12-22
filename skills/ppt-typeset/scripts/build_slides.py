@@ -185,12 +185,14 @@ def wrap_prose(text, width, size):
     return "\n".join(lines + [text])
 
 
-def compose(prs, item, num, total, style, has_asset):
-    pal = kit.PALETTE_DEFAULT
+def compose(prs, item, num, total, style, has_asset, palette_name="crimson"):
+    pal = kit.get_palette(palette_name)
     s = prs.slides.add_slide(prs.slide_layouts[6])
     accent = pal[dict(academic="primary", business="slate", technical="jade")[style]]
     if style == "academic":
-        kit.add_chrome(s, "资料摘录", item["title"], f"{num:02d} / {total:02d}", item["source"])
+        kit.add_chrome(
+            s, "资料摘录", item["title"], f"{num:02d} / {total:02d}", item["source"], primary=pal["primary"]
+        )
         y = 1.65
     elif style == "business":
         kit.add_textbox(s, 0.72, 0.48, 11.8, 0.83, item["title"], 32, pal["slate"], True)
@@ -326,7 +328,16 @@ def speech(item, seconds):
 
 
 def build(
-    entries, path, *, source, template=None, layout=None, style="academic", seconds=None, layouts=None
+    entries,
+    path,
+    *,
+    source,
+    template=None,
+    layout=None,
+    style="academic",
+    palette="crimson",
+    seconds=None,
+    layouts=None,
 ):
     if (layout or layouts) and not template:
         raise ValueError("--layout requires --template")
@@ -350,7 +361,7 @@ def build(
             native = choose_layout(prs, layouts.get(str(n), layout), asset=asset)
             slide, rect = inherit(prs, native, item, asset)
         else:
-            slide, rect = compose(prs, item, n, len(entries), style, asset)
+            slide, rect = compose(prs, item, n, len(entries), style, asset, palette_name=palette)
         evidence(slide, item, rect)
         equations = item.get("equations", [])
         materialize(slide, equations)
@@ -389,6 +400,13 @@ def main():
     ap.add_argument("--template", type=Path)
     ap.add_argument("--layout", help="One-based layout or master:layout")
     ap.add_argument("--style", choices=STYLES, default=None)
+    ap.add_argument(
+        "--palette",
+        choices=tuple(kit.PALETTES.keys()),
+        default=None,
+        help="Named color palette (default: crimson, or from .typeset.yaml)",
+    )
+    ap.add_argument("--no-config", action="store_true", help="Ignore project/user .typeset.yaml defaults")
     ap.add_argument("--seconds", type=int)
     ap.add_argument("--sample", action="store_true", help="Compare only dense and data-heavy pages")
     ap.add_argument("--bibliography", type=Path, help="Local BibTeX for citation display only")
@@ -417,13 +435,18 @@ def main():
             key=lambda i: len(entries[i].get("table", [])) + int("chart" in entries[i]),
         )
         entries = [entries[i] for i in sorted({dense, data})]
+    cfg = {} if args.no_config else kit.load_typeset_config(args.source.parent, section="ppt")
+    eff_palette = args.palette or cfg.get("palette", "crimson")
+    if eff_palette not in kit.PALETTES:
+        ap.error(f"Unknown palette in config: {eff_palette}")
+    eff_style = args.style or (cfg.get("style") if cfg.get("style") in STYLES else None) or "academic"
     if args.compare:
         from inspect_pptx import inspect
 
         args.output.mkdir(parents=True)
         for style in STYLES:
             out = args.output / (style + ".pptx")
-            build(entries, out, source=args.source, style=style, seconds=args.seconds)
+            build(entries, out, source=args.source, style=style, palette=eff_palette, seconds=args.seconds)
             report = inspect(out, args.output / style, args.engine)
             if report["issues"]:
                 ap.error(str(report["issues"]))
@@ -436,7 +459,8 @@ def main():
             template=args.template,
             layout=args.layout,
             layouts=json.loads(args.layouts.read_text(encoding="utf-8")) if args.layouts else None,
-            style=args.style or "academic",
+            style=eff_style,
+            palette=eff_palette,
             seconds=args.seconds,
         )
         print(

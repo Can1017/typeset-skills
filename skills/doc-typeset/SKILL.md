@@ -40,7 +40,7 @@ description: >-
 
 - **字体方案（`--font-pack` / `font_pack`）**：`classic` | `editorial` | `modern` | `book` | `wenkai`；YAML 支持单项覆盖：`body_font`、`heading_font`、`code_font` 同时作用于 Typst PDF 与 Word DOCX，`quote_font`、`math_font` 仅作用于 Typst PDF。
 - **提示块（`--callout-style` / `callout_style`）**：默认 `surface`（无框暖纸底纹 + `◆` 微符号），可选 `hanging` | `rule` | `frame` | `leftbar`（Typst 与 Word 均差异化实现）；正文使用 `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`。
-- **常用标记**：公式 `$...$` / `$$...$$`；强制分页独立一行 `<!-- pagebreak -->`；文献键 `[@key]`；YAML 开关写 `true/false`，CLI 开关写 `on/off`。
+- **常用标记**：公式 `$...$` / `$$...$$`；强制分页独立一行 `<!-- pagebreak -->`；文献键 `[@key]`；YAML 开关写 `true/false`，CLI 开关写 `on/off`；项目目录可放 `.typeset.yaml`（`doc:` 段）持久化默认 `preset` / `font_pack` / `callout_style`；含 ```` ```mermaid ```` 且本机装有 `mmdc` 时 `build_doc.py` 自动转图嵌入。
 
 ```yaml
 ---

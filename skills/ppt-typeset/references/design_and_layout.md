@@ -37,3 +37,12 @@
   - 忌滥用感叹号与空洞对仗；
   - 用平实、准确、克制的陈述句（例如把“震撼攻击”改写为“宽松误差界下的词元翻转实验”）。
 - **页脚规范**：仅用于标注当前页引用的论文、章节、表号或数据来源（9.5 pt 浅灰），目录页或无引用页直接留空。
+
+## 4. 结论句式标题、SCR 叙事与色板选型
+
+- **结论句式标题（Action Titles）**：除封面与目录外，尽量用一句话直接点出本页核心发现或判断（例如“放宽至 FP32 误差界可导致 47/48 词元被定向翻转”），避免空泛的“实验结果”“性能分析”。
+- **SCR 叙事主线**：按“背景现状（Situation）→ 核心矛盾或反例（Complication）→ 方法机制与实测解答（Resolution）”推进，每张结果页坚持**一页一主图（Exhibit Discipline）**，并在图内直接标注关键结论与口径。
+- **6 套内置命名色板（`ppt_kit.get_palette(name)` / `--palette`）**：
+  - `crimson`（深红学术，默认）· `swiss_slate`（瑞士灰蓝）· `deep_navy`（深海蓝商务）· `forest_jade`（森绿科研）· `warm_paper`（暖纸人文）· `charcoal_amber`（炭黑琥珀高对比）。
+- **项目级默认配置（`.typeset.yaml`）**：可在项目目录或 `~/.config/typeset-skills/config.yaml` 中预设 `palette`、`style`（`ppt:` 段）或 `preset`、`font_pack`、`callout_style`（`doc:` 段），避免反复手传参数。
+- **原生可编辑矢量图示**：复杂流程图/架构图可写成规范 SVG 后调用 `svg2pptx.py` 编译为可点击修改的原生 DrawingML 形状；高精度统计图与数学公式图用 `matplotlib` 配合 `ppt_kit.add_image_fit()`（自动 300 DPI PNG 嵌入）。

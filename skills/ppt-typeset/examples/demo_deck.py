@@ -21,8 +21,8 @@ import ppt_kit as kit  # noqa: E402
 from deck import save_deck
 
 
-def build_demo(out_pptx: Path) -> Path:
-    pal = kit.PALETTE_DEFAULT
+def build_demo(out_pptx: Path, palette: str = "crimson") -> Path:
+    pal = kit.get_palette(palette)
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
@@ -73,7 +73,7 @@ def build_demo(out_pptx: Path) -> Path:
 
     # Slide 2: Open editorial two-column overview (no left-stripe cards)
     s2 = prs.slides.add_slide(blank)
-    kit.add_chrome(s2, "01 · 汇报脉络", "开放式双栏排版示例", "02 / 03")
+    kit.add_chrome(s2, "01 · 汇报脉络", "开放式双栏排版示例", "02 / 03", primary=pal["primary"])
     kit.add_rule(s2, 0.65, 1.55, 5.70, h=0.04, color=pal["primary"])
     kit.add_textbox(s2, 0.65, 1.72, 5.70, 0.40, "设计原则", size_pt=18, color=pal["dark"], bold=True)
     kit.add_editorial_item(
@@ -146,6 +146,7 @@ def build_demo(out_pptx: Path) -> Path:
         f"示例中，{winner} 的延迟最低",
         "03 / 03",
         footer_ref="来源：ppt-typeset 内置演示数据（demo_deck.py）",
+        primary=pal["primary"],
     )
     kit.add_three_line_table(
         s3,
@@ -160,6 +161,8 @@ def build_demo(out_pptx: Path) -> Path:
         col_widths=[1.95, 1.85, 1.75],
         highlight_rows=[1 + next(i for i, row in enumerate(metrics) if row[0] == winner)],
         center_cols=[1, 2],
+        accent=pal["primary"],
+        accent_soft=pal["primary_soft"],
     )
     kit.add_editorial_item(
         s3,
@@ -198,8 +201,9 @@ def build_demo(out_pptx: Path) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build a 3-slide demo deck using ppt_kit.")
     ap.add_argument("-o", "--output", type=Path, required=True, help="Output .pptx path")
+    ap.add_argument("--palette", choices=tuple(kit.PALETTES.keys()), default="crimson")
     args = ap.parse_args()
-    out = build_demo(args.output)
+    out = build_demo(args.output, palette=args.palette)
     print(f"Built demo deck: {out}")
     return 0
 

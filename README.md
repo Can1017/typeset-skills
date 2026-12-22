@@ -1,11 +1,34 @@
 # typeset-skills
 
-面向中文与中英双语的 **AI Agent 排版技能合集**，包含两个彼此独立、可**单独下载与安装**的专业技能：
+面向中文与中英双语的 **AI Agent 排版与汇报技能合集**——交付**印刷级 PDF**、**可编辑 Word（DOCX）**与**原生可编辑 PowerPoint（PPTX）**，全链路内置本机 Office / Typst 实渲验收与跨格式一致性核对。包含两个彼此独立、可**单独下载与安装**的专业技能：
 
 | Skill | 定位与适用场景 | 交付成品 | 核心质量闭环 | 独立文档 |
 |---|---|---|---|---|
-| **`doc-typeset`** | 报告、论文、讲义、试卷、方案撰写与排版；范文版式借用与 DOCX 表单填充 | Markdown · **PDF** · **Word (DOCX)** | `check_draft.py` → `build_doc.py` → `inspect_pdf.py --sheet` | [doc-typeset/README.md](skills/doc-typeset/README.md) · [SKILL.md](skills/doc-typeset/SKILL.md) |
-| **`ppt-typeset`** | 课程汇报、学术答辩与技术分享 PPT 规划、制作、文档导入、母版继承、原生图表与保留页修订 | 原生可编辑 **PowerPoint (.pptx)** | `check_pptx.py` → `inspect_pptx.py --sheet`（支持本机 PowerPoint / LibreOffice） | [ppt-typeset/README.md](skills/ppt-typeset/README.md) · [SKILL.md](skills/ppt-typeset/SKILL.md) |
+| **`doc-typeset`** | 报告、论文、讲义、试卷、方案撰写与排版；范文版式借用、Word 原生修订批注读写与表单填充 | Markdown · **PDF** · **Word (DOCX)** | `check_draft.py` → `build_doc.py`（自动 Mermaid 转图）→ `office_check.py` → `inspect_pdf.py --sheet --zh-lines` | [doc-typeset/README.md](skills/doc-typeset/README.md) · [SKILL.md](skills/doc-typeset/SKILL.md) |
+| **`ppt-typeset`** | 课程汇报、学术答辩与技术分享 PPT 制作、母版继承、SVG 原生矢量编译、保留页修订与多稿合并 | 原生可编辑 **PowerPoint (.pptx)** | `check_pptx.py` → `inspect_pptx.py --sheet`（本机 PowerPoint / LibreOffice 实渲、避头尾与字体回退审计） | [ppt-typeset/README.md](skills/ppt-typeset/README.md) · [SKILL.md](skills/ppt-typeset/SKILL.md) |
+
+---
+
+## 实渲染效果一览
+
+### `ppt-typeset` · 本机 Microsoft PowerPoint 实渲（多色板 · 三线表 · 原生图表 · `svg2pptx` 矢量编译）
+
+[![ppt-typeset 多色板与原生矢量实渲画廊](docs/previews/ppt_palettes_showcase.jpg)](docs/previews/ppt_palettes_showcase.jpg)
+
+### `doc-typeset` · Typst 印刷级 PDF & 同步 Word（5 套中文字体方案 · 5 种无框提示块）
+
+| 内置讲义版（`editorial` + `surface` 无框提示块） | 四种印刷级提示块实渲对比（`surface` / `hanging` / `rule` / `frame`） |
+|:---:|:---:|
+| [![doc-typeset 讲义首页](skills/doc-typeset/docs/previews/lesson.png)](skills/doc-typeset/docs/previews/lesson.png) | [![doc-typeset 提示块实渲对比](skills/doc-typeset/docs/previews/callouts.png)](skills/doc-typeset/docs/previews/callouts.png) |
+
+---
+
+## 为什么选择 `typeset-skills`
+
+- **专攻中文与中英双语硬核排错**：同步写入 OOXML `a:latin == a:ea` 与主题字体（`set_theme_fonts`），开启东亚避头尾断行（`eaLnBrk="1"`），自动检测渲染层中文行首/行尾标点（`CJK_LINE_PUNCT` / `--zh-lines`）与静默字体替换（`FONT_SUBSTITUTION`）。
+- **100% 原生可编辑，拒绝“生图式 PPT”与“不可改 HTML”**：原生 PowerPoint 图表与内嵌 Excel 工作簿、学术三线表、Office Math 公式，支持 `svg2pptx.py` 将规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状，支持 `.svg`/`.pdf`/`.webp` 300 DPI 自动光栅化。
+- **真正面向多人协作与增量修改**：`revise.py` 原位改字/换图/改备注并逐字节校验未改页零漂移；`manage_slides.py` 支持调序、删页、克隆、清理孤立媒体与**多份 PPT 完整合稿**；`revise_docx.py` 支持写入及 `--inspect` 只读提取 Word 原生修订与批注锚点。
+- **一次配置，跨项目复用**：支持 `~/.config/typeset-skills/config.yaml` 与项目根目录 `.typeset.yaml`（`doc:` / `ppt:` 段）持久化默认色板、字体方案与预设；`ppt-typeset` 内置 6 套命名色板（`crimson` / `swiss_slate` / `deep_navy` / `forest_jade` / `warm_paper` / `charcoal_amber`），`doc-typeset` 支持本机 `mmdc` 自动 Mermaid 转图。
 
 > 原 `cn-doc-typeset` 仓库已升级重组为多 Skill 仓库 `typeset-skills`，原文档排版技能完整迁入 `skills/doc-typeset/` 并保持全部功能与测试兼容，新增独立 PPT 制作技能 `skills/ppt-typeset/`。
 
