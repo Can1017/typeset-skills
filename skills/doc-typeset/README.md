@@ -32,7 +32,7 @@ bash ../../install.sh doc-typeset
 
 ## 四个核心场景示例
 
-覆盖讲义、论文、试卷与模板/填表 95% 的日常用法——左侧是给 AI 的自然语言指令，右侧是对应的最小可执行命令。
+覆盖讲义、论文、试卷与模板填表等日常用法——左侧是给 AI 的自然语言指令，右侧是对应的最小可执行命令。
 
 ### 1. 课程讲义与复习笔记（预设 + 字体 + 无框提示块）
 
@@ -136,3 +136,11 @@ uv run scripts/inspect_pdf.py new.pdf --baseline old.pdf --report check.json --o
 ## 从文档制作汇报
 
 另装 [ppt-typeset](../ppt-typeset/README.md) 后，在其目录执行 `uv run scripts/build_slides.py /abs/report.docx --seconds 360 -o /abs/talk.pptx`。也可直接使用 Markdown 原稿。保留讲稿文件以检查原文出处，随后在目标引擎中检查版面。
+
+## 在 Word 里接受、拒绝修改和查看批注
+
+[可运行示例与使用边界](references/revisions.md)包含局部修订、读者视角审阅与指定文样的对比。下图为本机 Microsoft Word 打开示例后导出的审阅标记。
+
+![Word 中的表题修订与批注](docs/previews/word-review.jpg)
+
+生成 DOCX 后可运行 `uv run scripts/office_check.py out/paper.docx`。本地脚本检查结构和显式差异，模型负责事实核验、文献判断、论证与文风。

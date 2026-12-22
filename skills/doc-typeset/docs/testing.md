@@ -31,3 +31,8 @@ uv run --with python-docx --with typst --with pymupdf --with pillow python tests
 ## 更新示例图
 
 修改原稿或渲染规则后，按[实例页](examples.md)重建。用 `uv run scripts/inspect_pdf.py out/lesson.pdf --backend python --pages all --scale 2 --out-dir out/pages` 将成品转为 PNG，核对后按原文件名更新 [previews](previews)。仅提交用于说明的页面截图，不提交测试日志、私人范文或本地模板库。
+
+
+## 完整性与跨技能回归
+
+在 doc-typeset 目录运行 `uv run tests/test_integrity.py`，覆盖原生修订、批注、拒绝覆盖、表格换列、文样与私有暂存目录。在完整仓库中还可运行[跨版本对照与匿名读者评测](../../../evals/README.md)。

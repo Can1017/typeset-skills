@@ -7,6 +7,7 @@ from io import BytesIO
 
 from lxml import etree as ET
 from PIL import Image
+from structured import TOKEN, M, formula, from_markdown
 
 
 def section(title, origin):
@@ -24,20 +25,22 @@ def markdown(path):
     rows = []
     current = section(path.stem, path.name)
     lines = path.read_text(encoding="utf-8-sig").splitlines()
+    if re.search(
+        r"\{\{(?:ref:|eq:|fig:|tab:)|\[!(?:NOTE|TIP|WARNING|CAUTION|IMPORTANT)\]|\[@|\$[^$]+\$|^ *(?:```|~~~)",
+        "\n".join(lines),
+        re.M,
+    ):
+        return from_markdown(path, section, figure)
     if lines and lines[0].strip() == "---" and "---" in lines[1:]:
         end = lines.index("---", 1)
         for line in lines[1:end]:
             if line.startswith("title:"):
                 current["title"] = line[6:].strip(" '\"")
         lines[: end + 1] = [""] * (end + 1)
-    fenced = False
     table = None
     for n, line in enumerate(lines, 1):
         line = line.strip()
-        if line.startswith(("```", "~~~")):
-            fenced = not fenced
-            continue
-        if fenced or not line:
+        if not line:
             table = None
             continue
         if line.startswith("|") and line.endswith("|"):
@@ -108,13 +111,43 @@ def word(path):
     rows = []
     for i, obj in enumerate(doc.iter_inner_content(), 1):
         if isinstance(obj, Table):
+            if obj._tbl.xpath(".//m:oMath"):
+                raise ValueError("Review equations in Word table cells before importing")
+
             current["tables"].append([[c.text for c in row.cells] for row in obj.rows])
             continue
         if obj.style and obj.style.name.startswith(("Heading", "Title", "标题")) and obj.text.strip():
             rows.append(current)
             current = section(obj.text.strip(), f"{path.name} §{i}")
+        elif obj._p.xpath(".//m:oMath"):
+            from copy import deepcopy
+
+            from docx.oxml import OxmlElement
+            from docx.text.paragraph import Paragraph
+
+            node = deepcopy(obj._p)
+            for m in node.xpath(".//m:oMath"):
+                if m.getparent().tag == M + "oMathPara" and len(m.getparent().findall(M + "oMath")) > 1:
+                    raise ValueError("Split the Word equation array before importing")
+                label = "〔原生公式，见原文第 %d 块〕" % i
+                token = formula(current, ET.tostring(m, encoding="unicode"), label)
+                r = OxmlElement("w:r")
+                ET.SubElement(r, qn("w:t")).text = token
+                parent = m.getparent()
+                target = parent if parent.tag == M + "oMathPara" else m
+                target.getparent().replace(target, r)
+            current["body"].append(Paragraph(node, obj._parent).text)
         elif obj.text.strip():
-            current["body"].append(obj.text.strip())
+            if obj.style and obj.style.name == "Source Code":
+                current.setdefault("supplement", []).append(obj.text)
+            elif (
+                re.fullmatch(r"式（\d+）", obj.text.strip())
+                and current["body"]
+                and TOKEN.search(current["body"][-1])
+            ):
+                current["body"][-1] += "　" + obj.text.strip()
+            else:
+                current["body"].append(obj.text.strip())
         for link in obj.hyperlinks:
             if link.url:
                 current["refs"].append(link.url)
@@ -150,46 +183,116 @@ def pdf(path):
     return rows
 
 
-def drafts(path):
+LIMITS = re.compile(
+    r"仅|只(?:有|能|观察|覆盖|适用)|不得|不(?:能|代表|适用|可|足)|尚未|未验证|局限|例外|前提|样本|单位|限制|除非|\b(?:only|unless|cannot|limited|except)\b",
+    re.I,
+)
+
+
+def groups(sentences, limit, count):
+    part = []
+    for sentence in sentences:
+        if part and (sum(map(len, part)) + len(sentence) > limit or len(part) >= count):
+            yield part
+            part = []
+        part.append(sentence)
+    if part:
+        yield part
+
+
+def drafts(path, mode="talk"):
     parse = {".md": markdown, ".markdown": markdown, ".pdf": pdf, ".docx": word}.get(path.suffix.lower())
     if not parse:
         raise ValueError("Expected .md, .docx or .pdf")
+    if mode not in ("talk", "reading"):
+        raise ValueError("Invalid presentation mode")
     result = []
     for chunk in parse(path):
         body = chunk["body"]
         sentences = [s.strip() for t in body for s in re.split(r"(?<=[。！？])|(?<=\. )", t) if s.strip()]
-        # Select complete sentences, reserving space for evidence and footnotes.
-        chosen = []
-        for sentence in sentences:
-            if sum(map(len, chosen)) + len(sentence) <= 125 and len(chosen) < 3:
-                chosen.append(sentence)
         items = [("figure", f) for f in chunk["figures"]]
         for table in chunk["tables"]:
             if not table:
                 continue
-            # Repeat the heading on each continuation page.
             for start in range(1, max(len(table), 2), 6):
                 items.append(("table", table[:1] + table[start : start + 6]))
         items.extend(("chart", c) for c in chunk["charts"])
-        if not items and not body:
-            if path.suffix.lower() == ".pdf":
-                chosen = [chunk["title"]]
+        for code in chunk.get("supplement", []):
+            lines = code.splitlines()
+            for n in range(0, len(lines), 12):
+                items.append(("code", "\n".join(lines[n : n + 12])))
+        if not items and not sentences:
+            if path.suffix.lower() == ".pdf" or chunk.get("supplement"):
+                sentences = [chunk["title"]]
             else:
                 continue
-        if not chosen and body:
-            chosen = [body[0][:100] + "…"]
-        for i, (kind, asset) in enumerate(items or [(None, None)]):
+        # Preserve all scope statements and equations. The model checks meaning and context.
+        keep = set(range(3))
+        for i, s in enumerate(sentences):
+            if LIMITS.search(s) or TOKEN.search(s) or re.match(r"^[表图]\s*\d+", s):
+                keep.update([i - 1, i])
+        chosen = [s for i, s in enumerate(sentences) if mode == "reading" or i in keep]
+        omitted = [s for i, s in enumerate(sentences) if mode == "talk" and i not in keep]
+        # Combine consecutive prose only. Keep equation labels and captions in order.
+        if (
+            len(chosen) > 3
+            and len("".join(chosen)) < 100
+            and not any(TOKEN.search(t) or re.match(r"^[表图]\s*\d+", t) for t in chosen)
+        ):
+            chosen = ["".join(chosen[:2]), *chosen[2:]]
+        if items and len(chosen) > 3 and len("".join(chosen)) < 110:
+            merged = []
+            for sentence in chosen:
+                if (
+                    merged
+                    and not TOKEN.search(merged[-1] + sentence)
+                    and not re.match(r"^[表图]\s*\d+", sentence)
+                ):
+                    merged[-1] += sentence
+                else:
+                    merged.append(sentence)
+            chosen = merged
+        # Split long Chinese prose at natural punctuation when possible.
+        limit = 100 if items else (130 if mode == "talk" else 175)
+        pieces = []
+        for sentence in chosen:
+            while len(sentence) > limit:
+                split = max(sentence.rfind(mark, 0, limit) for mark in ("，", "；", ",", ";", " ")) + 1
+                if split < limit // 2:
+                    split = limit
+                for m in TOKEN.finditer(sentence):
+                    if m.start() < split < m.end():
+                        split = m.start()
+                pieces.append(sentence[:split])
+                sentence = sentence[split:]
+            if sentence:
+                pieces.append(sentence)
+        parts = list(groups(pieces, limit, 3 if mode == "talk" else 4)) or [[]]
+        count = max(len(items), len(parts))
+        for i in range(count):
             entry = dict(
                 title=chunk["title"],
                 source=chunk["source"],
-                body=chosen,
-                refs=chunk["refs"],
+                body=parts[min(i, len(parts) - 1)],
+                refs=list(dict.fromkeys(chunk["refs"])),
                 excerpt="\n".join(body),
+                mode=mode,
+                omitted=omitted,
+                equations=chunk.get("equations", []),
+                supplement=[],
             )
-            if len(items) > 1:
-                entry["title"] += f" ({i + 1}/{len(items)})"
-            if kind:
+            if count > 1:
+                entry["title"] += f" ({i + 1}/{count})"
+            if items:
+                kind, asset = items[min(i, len(items) - 1)]
                 entry[kind] = asset
+                if kind == "table":
+                    caption = next(
+                        (line for line in entry["body"] if re.match(r"^表\s*\d+\s+", line)), None
+                    )
+                    if caption:
+                        entry["caption"] = caption
+                        entry["body"] = [t for t in entry["body"] if t != caption]
             result.append(entry)
     if not result:
         raise ValueError("No source content found")

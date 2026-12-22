@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -20,6 +22,7 @@ from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER as PH
 from pptx.util import Inches
 from sources import drafts
+from structured import materialize, readable
 
 STYLES = ("academic", "business", "technical")
 
@@ -28,7 +31,8 @@ def times(entries, total):
     if total < len(entries):
         raise ValueError("Provide at least one second per slide")
     weights = [
-        max(24, sum(map(len, e["body"]))) + 30 * int(any(k in e for k in ("figure", "table", "chart")))
+        max(24, sum(map(len, e["body"])))
+        + 30 * int(any(k in e for k in ("figure", "table", "chart", "code")))
         for e in entries
     ]
     quotas = [(total - len(entries)) * w / sum(weights) for w in weights]
@@ -107,14 +111,20 @@ def layout_at(prs, spec):
     return prs.slide_masters[m - 1].slide_layouts[n - 1]
 
 
-def choose_layout(prs, spec=None):
+def choose_layout(prs, spec=None, *, asset=False):
     if spec:
         return layout_at(prs, spec)
+    candidates = []
     for master in prs.slide_masters:
         for layout in master.slide_layouts:
             roles = {ph.placeholder_format.type for ph in layout.placeholders}
             if roles & {PH.TITLE, PH.CENTER_TITLE} and roles & {PH.BODY, PH.OBJECT}:
-                return layout
+                count = sum(
+                    1 for ph in layout.placeholders if ph.placeholder_format.type in (PH.BODY, PH.OBJECT)
+                )
+                candidates.append((abs(count - (2 if asset else 1)), layout))
+    if candidates:
+        return min(candidates, key=lambda pair: pair[0])[1]
     raise ValueError("No title/content layout. Use --layout with a title and body placeholder.")
 
 
@@ -148,6 +158,33 @@ def inherit(prs, layout, item, has_asset):
     return s, (x, y, w, h)
 
 
+def wrap_prose(text, width, size):
+    """Break dense CJK lines at phrase boundaries before PowerPoint can strand punctuation."""
+    import unicodedata
+
+    def extent(s):
+        return sum(1 if unicodedata.east_asian_width(c) in "WF" else 0.53 for c in s)
+
+    limit = (width - 0.12) * 72 / size
+    if not re.search(r"[\u3400-\u9fff]", text):
+        return text
+    lines = []
+    while extent(text) > limit:
+        cuts = [
+            m.end()
+            for m in re.finditer(r"[。！？，；、]", text)
+            if limit * 0.42 <= extent(text[: m.end()]) <= limit
+        ]
+        if not cuts:
+            break
+        point = cuts[-1]
+        if extent(text[point:]) < 3 and len(cuts) > 1:
+            point = cuts[-2]
+        lines.append(text[:point])
+        text = text[point:]
+    return "\n".join(lines + [text])
+
+
 def compose(prs, item, num, total, style, has_asset):
     pal = kit.PALETTE_DEFAULT
     s = prs.slides.add_slide(prs.slide_layouts[6])
@@ -166,7 +203,8 @@ def compose(prs, item, num, total, style, has_asset):
     if style != "academic":
         kit.add_textbox(s, 0.72, 6.9, 11.8, 0.32, item["source"], 11, pal["muted"])
     width = 6.08 if has_asset else 11.8
-    size = 18 if has_asset else 23
+    reading = item.get("mode") == "reading"
+    size = (16 if reading else 18) if has_asset else (19 if reading else 23)
     if style == "business" and has_asset:
         x = 6.48
         asset = (0.72, y, 5.35, 6.47 - y)
@@ -175,7 +213,18 @@ def compose(prs, item, num, total, style, has_asset):
         asset = (7.18, y, 5.40, 6.47 - y)
     if not item["body"]:
         asset = (0.72, y, 11.8, 6.47 - y)
-    if style == "technical" and not has_asset:
+    if has_asset and "code" in item:
+        asset = (6.36, y, 6.2, 6.47 - y)
+        x, width, size = 0.72, 5.21, 17
+    if has_asset and any(len(t) > 42 for t in item["body"]):
+        size = min(size, 16)
+    paragraphs = [wrap_prose(t, width, size) for t in item["body"]]
+    if (
+        style == "technical"
+        and not has_asset
+        and len(item["body"]) <= 3
+        and all(len(t) < 65 for t in item["body"])
+    ):
         for i, para in enumerate(item["body"]):
             kit.add_textbox(s, x, y + i * 1.57, 0.72, 0.55, f"{i + 1}.", 20, accent, True)
             kit.add_textbox(s, x + 0.85, y + i * 1.57, 10.9, 1.49, para, 19, pal["body"])
@@ -186,7 +235,7 @@ def compose(prs, item, num, total, style, has_asset):
             y,
             width,
             6.68 - y,
-            "\n\n".join(item["body"]),
+            ("\n" if reading or len("".join(item["body"])) > 95 else "\n\n").join(paragraphs),
             size,
             pal["body"],
             font_mode="serif" if style == "academic" else "sans",
@@ -196,7 +245,29 @@ def compose(prs, item, num, total, style, has_asset):
 
 def evidence(slide, item, rect):
     x, y, w, h = rect
-    if "figure" in item:
+    if "code" in item:
+        font = min(
+            14,
+            h * 72 / (max(1, len(item["code"].splitlines())) * 1.55),
+            w * 72 / (max(map(len, item["code"].splitlines())) * 0.62 + 1),
+        )
+        if font < 9:
+            raise ValueError("Code is too wide. Shorten lines before export.")
+        # Do not interpret literal code as subscript markup.
+        box = kit.add_textbox(slide, x, y, w, h)
+        box.name = "Source Code"
+        box.text_frame.word_wrap = False
+        for i, line in enumerate(item["code"].splitlines()):
+            para = box.text_frame.add_paragraph() if i else box.text_frame.paragraphs[0]
+            run = para.add_run()
+            run.text = line
+            kit.style_run(
+                run,
+                font,
+                kit.PALETTE_DEFAULT["slate"],
+                sans_font="Consolas" if line.isascii() else kit.DEFAULT_SANS,
+            )
+    elif "figure" in item:
         blob, alt = item["figure"]
         with Image.open(BytesIO(blob)) as im:
             factor = min(w / im.width, h / im.height)
@@ -206,6 +277,10 @@ def evidence(slide, item, rect):
         )
         shape._element.xpath(".//p:cNvPr")[0].set("descr", alt)
     elif "table" in item:
+        if item.get("caption"):
+            kit.add_textbox(slide, x, y, w, 0.45, item["caption"], 15, kit.PALETTE_DEFAULT["slate"], True)
+            y += 0.55
+            h -= 0.55
         rows = item["table"]
         if not rows or any(len(r) != len(rows[0]) for r in rows):
             raise ValueError("Review uneven source table")
@@ -239,32 +314,62 @@ def speech(item, seconds):
         cue = "请先对照图中的" + "、".join(item["chart"]["series"]) + "。\n" + cue
     elif len(lines) > 1:
         cue = "先看这一点。" + cue
-    return f"建议 {seconds} 秒\n{cue}\n\n备选提问　{question}\n来源　{source}"
+    if item.get("code"):
+        cue += "\n" + item["code"]
+    if item.get("supplement"):
+        cue += "\n" + "\n".join(item["supplement"])
+    if item.get("omitted"):
+        cue += "\n补充材料　" + "".join(item["omitted"])
+    return readable(
+        f"建议 {seconds} 秒\n{cue}\n\n备选提问　{question}\n来源　{source}", item.get("equations", [])
+    )
 
 
-def build(entries, path, *, source, template=None, layout=None, style="academic", seconds=None):
-    if layout and not template:
+def build(
+    entries, path, *, source, template=None, layout=None, style="academic", seconds=None, layouts=None
+):
+    if (layout or layouts) and not template:
         raise ValueError("--layout requires --template")
     prs = template_deck(template) if template else Presentation()
     if not template:
         prs.slide_width = Inches(40 / 3)
         prs.slide_height = Inches(7.5)
-    native = choose_layout(prs, layout) if template else None
+    layouts = layouts or {}
+    if not isinstance(layouts, dict) or any(
+        key not in {str(i + 1) for i in range(len(entries))} or not isinstance(v, str)
+        for key, v in layouts.items()
+    ):
+        raise ValueError("Expected a slide number to layout mapping")
     plan = []
     for n, (item, duration) in enumerate(
         zip(entries, times(entries, 45 * len(entries) if seconds is None else seconds)), 1
     ):
-        asset = any(k in item for k in ("chart", "table", "figure"))
+        asset = any(k in item for k in ("chart", "table", "figure", "code"))
         if template:
+            native = choose_layout(prs, layouts.get(str(n), layout), asset=asset)
             slide, rect = inherit(prs, native, item, asset)
         else:
             slide, rect = compose(prs, item, n, len(entries), style, asset)
         evidence(slide, item, rect)
+        equations = item.get("equations", [])
+        materialize(slide, equations)
         notes = speech(item, duration)
         kit.add_notes(slide, notes)
+
+        def clean(value):
+            if isinstance(value, str):
+                return readable(value, equations)
+            if isinstance(value, list):
+                return [clean(t) for t in value]
+            return value
+
         plan.append(
             dict(
-                slide=n, seconds=duration, notes=notes, **{k: v for k, v in item.items() if k != "figure"}
+                slide=n,
+                seconds=duration,
+                notes=notes,
+                layout=slide.slide_layout.name,
+                **{k: clean(v) for k, v in item.items() if k not in ("figure", "equations")},
             )
         )
     sidecar = path.with_suffix(".script.json")
@@ -278,10 +383,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", type=Path)
     ap.add_argument("-o", "--output", required=True, type=Path)
+    ap.add_argument("--mode", choices=("talk", "reading"), default="talk")
+    ap.add_argument("--layouts", type=Path, help="JSON slide to master:layout overrides")
     ap.add_argument("--template", type=Path)
     ap.add_argument("--layout", help="One-based layout or master:layout")
     ap.add_argument("--style", choices=STYLES, default=None)
     ap.add_argument("--seconds", type=int)
+    ap.add_argument("--sample", action="store_true", help="Compare only dense and data-heavy pages")
+    ap.add_argument("--bibliography", type=Path, help="Local BibTeX for citation display only")
     ap.add_argument(
         "--compare",
         action="store_true",
@@ -291,7 +400,22 @@ def main():
     args = ap.parse_args()
     if sum(map(bool, (args.template, args.style, args.compare))) > 1:
         ap.error("Choose one of --style, --template and --compare")
-    entries = drafts(args.source)
+    if (args.layouts or args.layout) and not args.template:
+        ap.error("Layout arguments require --template")
+    entries = drafts(args.source, args.mode)
+    if args.bibliography:
+        from structured import bind_citations
+
+        bind_citations(entries, args.bibliography)
+    if args.sample:
+        if not args.compare:
+            ap.error("--sample requires --compare")
+        dense = max(range(len(entries)), key=lambda i: len("".join(entries[i]["body"])))
+        data = max(
+            range(len(entries)),
+            key=lambda i: len(entries[i].get("table", [])) + int("chart" in entries[i]),
+        )
+        entries = [entries[i] for i in sorted({dense, data})]
     if args.compare:
         from inspect_pptx import inspect
 
@@ -310,6 +434,7 @@ def main():
             source=args.source,
             template=args.template,
             layout=args.layout,
+            layouts=json.loads(args.layouts.read_text(encoding="utf-8")) if args.layouts else None,
             style=args.style or "academic",
             seconds=args.seconds,
         )

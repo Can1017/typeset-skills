@@ -93,3 +93,11 @@ bash install.sh ppt-typeset
 
 - **文档排版（`doc-typeset`）**：[完整使用说明](skills/doc-typeset/README.md) · [样张与实渲染预览](skills/doc-typeset/docs/examples.md) · [模板与表单指南](skills/doc-typeset/references/template_workflow.md)
 - **PPT 制作（`ppt-typeset`）**：[使用说明和 PowerPoint 实测图](skills/ppt-typeset/README.md) · [套版与局部修订](skills/ppt-typeset/references/workflows.md) · [版式与去 AI 味指南](skills/ppt-typeset/references/design_and_layout.md) · [PowerPoint 中文排错与增量修订手册](skills/ppt-typeset/references/pptx_cn_pitfalls.md)
+
+## 分工与回归评测
+
+两个技能均可单独安装。脚本处理本地转换、可编辑结构、版式、引用定位与一致性提示。模型依据用户目标判断内容取舍、文献真实性、论证和作者语气。公开技能的做法用于设计与对照，默认运行不调用外部评测仓库。
+
+- [Word 修订和读者审阅](skills/doc-typeset/references/revisions.md)
+- [PPT 公式、图表与多版式](skills/ppt-typeset/README.md)
+- [自动对照与匿名读者评测](evals/README.md)。在仓库根目录运行 `uv run evals/benchmark.py --out out/benchmark`，使用新输出目录。

@@ -12,6 +12,7 @@ import subprocess
 import unicodedata
 from collections import Counter
 from pathlib import Path
+from statistics import median
 from zipfile import BadZipFile, ZipFile
 
 import pymupdf
@@ -19,10 +20,10 @@ from build_doc import find_pandoc
 from lxml import etree
 
 NUM = re.compile(
-    r"(?<![0-9.,\-+−])[-+−]?\d+(?:,\d{3})*(?:\.\d+)?(?:[ \t]*(?:%|‰|个百分点|万元|亿元|元|人次|人|小时|分钟|秒|年|月|日|毫秒|ms\b|kg\b|GHz\b|[KMG]B\b))?(?![0-9.%‰])"
+    r"(?<![0-9.,\-+−])[-+−]?\d+(?:,\d{3})*(?:\.\d+)?(?:[ \t]*(?:%|‰|个百分点|万元|亿元|元|人次|人|小时|分钟|毫秒|秒|年|月|日|毫米|厘米|分米|千米|公里|平方米|平方厘米|米|毫克|千克|公斤|克|毫升|升|次|份|个|(?:mm|cm|km|m|ms|kg|g|GHz|[KMG]B)(?![a-zA-Z])))?(?![0-9.%‰])"
 )
 QUAL = re.compile(
-    r"不一定|不得|不能|不超过|不少于|至多|至少|可能|预计|必须|仅限|尚未|未能|无法|不应|禁止|建议|尚无"
+    r"不一定|不得|不能|不超过|不少于|至多|至少|可能|预计|必须|仅限|尚未|未能|无法|不应|禁止|建议|尚无|未(?!来)|没有|并非|无须|不(?:是|会|可|能|宜|足以|再|属于|支持|通过|代表|适用)|仅(?:有|在|适用|观察|为)"
 )
 
 
@@ -44,8 +45,9 @@ def quote_matches_source(quote_compact, source_compact):
             return False, plain_hit
         plain_hit = True
         end = idx + len(quote_compact)
-        left_ok = not (starts_num and idx > 0 and source_compact[idx - 1] in "0123456789.,-+−")
-        right_ok = not (ends_num and end < len(source_compact) and source_compact[end] in "0123456789.%‰")
+        prefix = source_compact[max(0, idx - 2) : idx]
+        left_ok = not (starts_num and re.search(r"(?:[\d+−-]|\d[.,])$", prefix))
+        right_ok = not (ends_num and re.match(r"(?:[\d%‰]|[.,]\d)", source_compact[end : end + 2]))
         if left_ok and right_ok:
             return True, True
         start = idx + 1
@@ -169,9 +171,7 @@ def source_text(path, page):
                 if page:
                     raise ValueError("DOCX 没有可靠固定页码，请改用 PDF 或省略 page")
                 xml = read("word/document.xml")
-            return "\n".join(
-                "".join(t.text or "" for t in p.iter("{*}t")) for p in xml.iter("{*}p")
-            )
+            return "\n".join("".join(t.text or "" for t in p.iter("{*}t")) for p in xml.iter("{*}p"))
     if suffix in (".md", ".txt") and not page:
         return path.read_text(encoding="utf-8-sig")
     raise ValueError("仅支持带 page 的 PDF、PPTX 或无 page 的 DOCX、MD、TXT")
@@ -187,8 +187,7 @@ def verify_evidence(rows, folder, prose, flag):
             not isinstance(row, dict)
             or set(row) - {"claim", "source", "quote", "page"}
             or not all(
-                isinstance(row.get(k), str) and row[k].strip()
-                for k in ("claim", "source", "quote")
+                isinstance(row.get(k), str) and row[k].strip() for k in ("claim", "source", "quote")
             )
         ):
             raise ValueError(f"证据 {i} 需提供 claim、source、quote，可选 page")
@@ -200,7 +199,11 @@ def verify_evidence(rows, folder, prose, flag):
             flag("source-missing", f"证据 {i} 请使用清单目录内的本地材料")
             continue
         label = f"证据 {i} · {path.name}" + (f" 第 {page} 页" if page else "")
-        if compact(row["claim"]) not in compact(prose):
+        located, partial = quote_matches_source(compact(row["claim"]), compact(prose))
+        if not located and partial:
+            flag("claim-number-boundary", label + " 对应说法与正文中的完整数值不同")
+            continue
+        if not located:
             flag("claim-missing", label + " 对应说法已变化或在正文中找不到")
             continue
         try:
@@ -224,7 +227,11 @@ def verify_evidence(rows, folder, prose, flag):
             matched, plain_hit = quote_matches_source(q_compact, source)
             if not matched:
                 if plain_hit:
-                    flag("quote-number-boundary", label + " 摘录中的数值边界与原件不一致（如 12 与 112 或 2% 与 12%），请核对原件完整数值")
+                    flag(
+                        "quote-number-boundary",
+                        label
+                        + " 摘录中的数值边界与原件不一致（如 12 与 112 或 2% 与 12%），请核对原件完整数值",
+                    )
                 else:
                     flag("quote-missing", label + " 未找到所列摘录，请核对版本、页码和措辞")
             else:
@@ -240,7 +247,32 @@ def verify_evidence(rows, folder, prose, flag):
     return matches
 
 
-def review(path, brief=None, against=None):
+def associations(prose):
+    """Check reassignment of comparable clause labels without interpreting the claim."""
+    labels = {}
+    for part in re.split(r"[，。！？；、\n,;!?](?!\d)", normalize(prose)):
+        match = NUM.search(part)
+        if not match:
+            continue
+        subject = compact(part[: match.start()]).strip(" :")
+        if subject and len(subject) <= 32:
+            labels.setdefault(subject, []).append(_norm_num(compact(match.group())))
+    return labels
+
+
+def style_profile(prose):
+    """Descriptive measurements only. Never infer authorship."""
+    sentences = [compact(s) for s in re.split(r"[。！？!?]|(?<=\w)\.\s", prose) if compact(s)]
+    lengths = sorted(map(len, sentences))
+    return {
+        "sentences": len(lengths),
+        "median_chars": median(lengths) if lengths else 0,
+        "questions": len(re.findall(r"[？?]", prose)),
+        "first_person": len(re.findall("我(?:们)?", prose)),
+    }
+
+
+def review(path, brief=None, against=None, sample=None):
     doc = manuscript(path)
     issues = []
 
@@ -268,9 +300,7 @@ def review(path, brief=None, against=None):
             flag("length", f"正文约 {count} 个非空白字符，请核对字数范围")
         for key in ("headings", "required", "avoid"):
             items = rules.get(key, [])
-            if not isinstance(items, list) or not all(
-                isinstance(t, str) and t.strip() for t in items
-            ):
+            if not isinstance(items, list) or not all(isinstance(t, str) and t.strip() for t in items):
                 raise ValueError(key + " 需要非空字符串列表")
             for term in items:
                 if key == "headings" and term not in doc["headings"]:
@@ -280,12 +310,23 @@ def review(path, brief=None, against=None):
                 if key == "avoid" and term in prose:
                     flag("term-review", "请按要求核对用语 " + term)
         if "evidence" in rules:
-            result["excerpts_found"] = verify_evidence(
-                rules["evidence"], brief.parent, prose, flag
-            )
+            result["excerpts_found"] = verify_evidence(rules["evidence"], brief.parent, prose, flag)
             result["excerpts_total"] = len(rules["evidence"])
+    if sample:
+        result["style"] = {
+            "sample": style_profile(manuscript(sample)["prose"]),
+            "draft": style_profile(prose),
+        }
     if against:
         old = manuscript(against)
+        before, after = associations(old["prose"]), associations(prose)
+        same_numbers = Counter(old["numbers"]) == Counter(doc["numbers"])
+        for subject in sorted(before.keys() & after.keys()):
+            if same_numbers and Counter(before[subject]) != Counter(after[subject]):
+                flag(
+                    "attribution-changed",
+                    f"请核对「{subject}」的对应值 {before[subject]} → {after[subject]}",
+                )
         for key, label in (
             ("numbers", "数字与单位"),
             ("qualifiers", "限定词"),
@@ -297,11 +338,7 @@ def review(path, brief=None, against=None):
                 continue
             removed = list((Counter(a) - Counter(b)).elements())
             added = list((Counter(b) - Counter(a)).elements())
-            changes = (
-                f"减少 {removed[:6]}，新增 {added[:6]}"
-                if removed or added
-                else "顺序发生变化"
-            )
+            changes = f"减少 {removed[:6]}，新增 {added[:6]}" if removed or added else "顺序发生变化"
             flag(key + "-changed", label + "变动，" + changes)
     return result
 
@@ -310,12 +347,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("draft", type=Path)
     parser.add_argument("--brief", type=Path, help="本地要求及证据 JSON")
+    parser.add_argument("--style-sample", type=Path, help="对比文样的句长、人称和问句频次")
     parser.add_argument("--against", type=Path, help="修改前的 Markdown")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        result = review(args.draft, args.brief, args.against)
+        result = review(args.draft, args.brief, args.against, args.style_sample)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.json:
@@ -326,6 +364,8 @@ def main():
             print(
                 f"摘录匹配 {result['excerpts_found']}/{result['excerpts_total']}，仍需判断来源能否支持结论"
             )
+        if "style" in result:
+            print("文样与成稿", result["style"])
         for issue in result["issues"]:
             print(issue["code"], issue["detail"])
     if args.strict and result["issues"]:

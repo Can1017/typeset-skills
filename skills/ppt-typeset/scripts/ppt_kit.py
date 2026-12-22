@@ -594,11 +594,14 @@ def backup_pptx(pptx_path: Path, backup_dir: Optional[Path] = None) -> Path:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest = bdir / f"{src.stem}_{ts}{src.suffix}"
     n = 1
-    while dest.exists():
-        dest = bdir / f"{src.stem}_{ts}_{n}{src.suffix}"
-        n += 1
-    shutil.copy2(src, dest)
-    return dest
+    while True:
+        try:
+            with atomic(dest, ".pptx", src, fresh=True) as tmp:
+                shutil.copy2(src, tmp)
+            return dest
+        except FileExistsError:
+            dest = bdir / f"{src.stem}_{ts}_{n}{src.suffix}"
+            n += 1
 
 
 def open_for_incremental_edit(

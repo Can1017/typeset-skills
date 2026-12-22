@@ -23,6 +23,25 @@ def _para_text(para):
     return "".join(parts)
 
 
+def table_structure(doc):
+    # Physical cells preserve empty positions, nested rows and distinct merge anchors.
+    def attr(parent, query, default):
+        node = parent.xpath(query)
+        return node[0].get(qn("w:val"), default) if node else None
+
+    def cell_data(cell):
+        return (attr(cell, "./w:tcPr/w:gridSpan", "1"),
+                attr(cell, "./w:tcPr/w:vMerge", "continue"),
+                attr(cell, "./w:tcPr/w:hMerge", "continue"),
+                tuple(_para_text(p) for p in cell.xpath(".//w:p")))
+    return [tuple((attr(row, "./w:trPr/w:gridBefore", "0"),
+                   attr(row, "./w:trPr/w:gridAfter", "0"),
+                   row.xpath("./w:trPr/w:tblHeader") != [],
+                   tuple(cell_data(cell) for cell in row.xpath("./w:tc")))
+                  for row in table.xpath("./w:tr"))
+            for table in doc.element.body.xpath(".//w:tbl")]
+
+
 def snapshot(path):
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
 
@@ -61,7 +80,7 @@ def snapshot(path):
         "链接": urls,
         "脚注与尾注": notes,
         "图片": images,
-        "表格": [len(t.rows) for t in doc.tables],
+        "表格": table_structure(doc),
     }
 
 

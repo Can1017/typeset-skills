@@ -65,7 +65,7 @@ uv run scripts/inspect_pdf.py out/native.pdf --pages all --report out/native.jso
 
 macOS 可能要求自动化许可，Word 也可能提示访问本次 `cnprint…` 临时文件夹。核对路径后仅允许本次目录。试排第二份时可能再次提示。权限不足或超时会报错，不会悄悄换引擎。若只要某页图像可改用 `--preview out/page.png --preview-page 4`。
 
-批量导出时可为当前命令指定 `CN_DOC_WORD_DIR="$HOME/.cache/cn-doc-typeset/word-stage"`，放在 `uv run` 前。脚本创建或复用仅当前用户可访问的空目录，每次仍用独立随机文件名，完成后仅清理本次副本。系统可能再次询问权限，Word 最近列表可能留下临时文件名。不要指定项目目录或下载目录。默认不复用。
+macOS 的 Word 导出默认使用 `~/Library/Caches/doc-typeset/Word`，可用 `CN_DOC_WORD_DIR` 另选专用空目录。脚本核对目录归属和权限（0700），每次预建唯一副本与空 PDF，避免复用旧结果。完成后只清理本次文件。Office 首次使用或系统权限变化时仍可能询问，按需只授予该专用目录。无需全盘访问。并发运行请指定不同的空目录。
 
 可用 `uv run scripts/inspect_pdf.py out/native.pdf --zh-lines --pages all` 提示疑似行首闭标点或行尾开标点。提示包含页码和距页顶的位置。分栏、短表格和 PDF 文字拆分可能导致误报，需看实际页面。
 

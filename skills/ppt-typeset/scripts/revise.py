@@ -15,7 +15,16 @@ import shutil
 from pathlib import Path
 from zipfile import ZipFile
 
-from deck import NS, atomic, guard, index, parse_slide_list, related, relationships, write_json
+from deck import (
+    NS,
+    atomic,
+    guard,
+    index,
+    parse_slide_list,
+    related,
+    relationships,
+    write_json,
+)
 from inspect_pptx import inspect
 from lxml import etree as ET
 from PIL import Image
@@ -134,6 +143,7 @@ def replace_images_on_slide(
     additions: dict[str, bytes],
     media_counts: dict[str, int],
     ct_root,
+    removed: set[str],
 ):
     """
     Replace embedded images on a slide IN-PLACE without touching any textboxes or fonts.
@@ -155,6 +165,7 @@ def replace_images_on_slide(
     # Build lookup from rId -> Rel element and target path
     rid_map = {el.get("Id"): el for el in rels_root.findall(f"{{{REL_NS}}}Relationship")}
 
+    selected = set()
     for selector, img_raw_path in pic_specs.items():
         img_path = Path(img_raw_path)
         if not img_path.exists():
@@ -168,17 +179,28 @@ def replace_images_on_slide(
         if sel_str.isdigit():
             idx = int(sel_str)
             if not 1 <= idx <= len(pics):
-                raise ValueError(f"Picture index {idx} out of range (1..{len(pics)}) on slide {slide_num}")
+                raise ValueError(
+                    f"Picture index {idx} out of range (1..{len(pics)}) on slide {slide_num}"
+                )
             target_pic = pics[idx - 1]
         else:
             matches = [
-                p for p in pics
-                if (p.find("p:nvPicPr/p:cNvPr", NS) is not None and p.find("p:nvPicPr/p:cNvPr", NS).get("name") == sel_str)
+                p
+                for p in pics
+                if (
+                    p.find("p:nvPicPr/p:cNvPr", NS) is not None
+                    and p.find("p:nvPicPr/p:cNvPr", NS).get("name") == sel_str
+                )
             ]
             if len(matches) != 1:
-                raise ValueError(f"Picture name {sel_str!r} matched {len(matches)} times on slide {slide_num}, expected 1")
+                raise ValueError(
+                    f"Picture name {sel_str!r} matched {len(matches)} times on slide {slide_num}, expected 1"
+                )
             target_pic = matches[0]
 
+        if target_pic in selected:
+            raise ValueError("Two selectors refer to the same picture")
+        selected.add(target_pic)
         blip = target_pic.find(".//a:blip", NS)
         if blip is None or not blip.get(EMBED_ATTR):
             raise ValueError(f"Picture {sel_str!r} on slide {slide_num} has no embedded image reference")
@@ -187,14 +209,41 @@ def replace_images_on_slide(
         if rel_el is None:
             raise ValueError(f"Missing relationship {rid} on slide {slide_num}")
         old_target = posixpath.normpath(posixpath.join(folder, rel_el.get("Target"))).lstrip("/")
+        if (
+            not rel_el.get("Type", "").endswith("/image")
+            or not old_target.startswith("ppt/media/")
+            or old_target not in z.NameToInfo
+        ):
+            raise ValueError("Expected an embedded slide image")
+        with Image.open(img_path) as image:
+            if Image.MIME.get(image.format) != IMG_MIME[ext]:
+                raise ValueError("Image type does not match extension")
+            image.verify()
         img_bytes = img_path.read_bytes()
+        # Several picture shapes may use the same rId, even on a single slide.
+        shared_here = (
+            sum(
+                1
+                for node in slide_root.iter()
+                for k, v in node.attrib.items()
+                if k.startswith("{%s}" % NS["r"]) and v == rid
+            )
+            > 1
+        )
+        for crop in target_pic.findall("p:blipFill/a:srcRect", NS):
+            crop.getparent().remove(crop)
 
         # Fit picture box aspect ratio cleanly inside original bounding box
         _fit_pic_xfrm(target_pic, img_path)
 
         # Safe in-place replacement: overwrite media bytes only if unshared AND same extension;
         # otherwise allocate a fresh media part so no other slide/master is ever affected.
-        if media_counts.get(old_target, 0) == 1 and Path(old_target).suffix.lower() == ext and old_target not in updates:
+        if (
+            not shared_here
+            and media_counts.get(old_target, 0) == 1
+            and Path(old_target).suffix.lower() == ext
+            and old_target not in updates
+        ):
             updates[old_target] = img_bytes
         else:
             existing_names = set(z.namelist()) | set(additions.keys())
@@ -205,6 +254,17 @@ def replace_images_on_slide(
                 new_media = f"ppt/media/revised_s{slide_num}_{seq}{ext}"
             additions[new_media] = img_bytes
             _ensure_content_type(ct_root, ext)
+
+            if not shared_here:
+                rel_el.set("Target", posixpath.relpath(new_media, folder))
+                rels_changed = True
+                media_counts[old_target] -= 1
+                if not media_counts[old_target]:
+                    removed.add(old_target)
+                    for override in list(ct_root):
+                        if override.get("PartName", "").lstrip("/") == old_target:
+                            ct_root.remove(override)
+                continue
 
             # Create new relationship ID on this slide
             used_rids = set(rid_map.keys())
@@ -226,10 +286,14 @@ def replace_images_on_slide(
             rels_changed = True
 
     if rels_changed:
-        updates[rels_part] = ET.tostring(rels_root, encoding="UTF-8", xml_declaration=True, standalone=True)
+        updates[rels_part] = ET.tostring(
+            rels_root, encoding="UTF-8", xml_declaration=True, standalone=True
+        )
 
 
-def replace_notes_on_slide(z: ZipFile, slide_num: int, part: str, new_notes: str, updates: dict[str, bytes]):
+def replace_notes_on_slide(
+    z: ZipFile, slide_num: int, part: str, new_notes: str, updates: dict[str, bytes]
+):
     """Replace speaker notes body text IN-PLACE on an existing notesSlide part."""
     notes_part = related(z, part, "notesSlide")
     if not notes_part or notes_part not in z.namelist():
@@ -296,6 +360,11 @@ def revise(
     if notes is not None and not isinstance(notes, dict):
         raise ValueError("notes must be a slide-to-text mapping")
 
+    def identity():
+        st = source.stat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+    version = identity()
     with ZipFile(source) as z:
         _, pages = index(z)
         locked = set(parse_slide_list(keep, len(pages))) if keep else set()
@@ -303,6 +372,7 @@ def revise(
         changed_any: set[int] = set()
         updates: dict[str, bytes] = {}
         additions: dict[str, bytes] = {}
+        removed: set[str] = set()
         slide_roots: dict[int, tuple[str, object]] = {}
         media_counts = _media_ref_counts(z) if images else {}
         ct_orig = z.read("[Content_Types].xml")
@@ -339,7 +409,7 @@ def revise(
                 seen_img.add(n)
                 part, root = _get_slide(n)
                 replace_images_on_slide(
-                    z, n, part, root, pic_specs, updates, additions, media_counts, ct_root
+                    z, n, part, root, pic_specs, updates, additions, media_counts, ct_root, removed
                 )
                 changed_visual.add(n)
                 changed_any.add(n)
@@ -351,7 +421,12 @@ def revise(
             seen_notes: set[int] = set()
             for number, text in notes.items():
                 n = int(number)
-                if n in locked or not 1 <= n <= len(pages) or n in seen_notes or not isinstance(text, str):
+                if (
+                    n in locked
+                    or not 1 <= n <= len(pages)
+                    or n in seen_notes
+                    or not isinstance(text, str)
+                ):
                     raise ValueError(f"Protected, duplicate, or invalid slide notes edit: {n}")
                 seen_notes.add(n)
                 part = pages[n - 1]["part"]
@@ -370,18 +445,30 @@ def revise(
             with ZipFile(temp, "w") as dst:
                 for entry in z.infolist():
                     name = entry.filename
+                    if name in removed:
+                        continue
                     dst.writestr(copy.copy(entry), updates[name] if name in updates else z.read(name))
                 for name, blob in additions.items():
                     dst.writestr(name, blob)
             with ZipFile(temp) as result:
+                from collections import Counter
+
+                from office_check import issues
+
+                if Counter(issues(result)) - Counter(issues(z)):
+                    raise ValueError("Revision introduced new package errors")
                 if (
                     index(result)[1] != pages
                     or result.testzip()
                     or any(
-                        result.read(name) != z.read(name) for name in z.namelist() if name not in updates
+                        result.read(name) != z.read(name)
+                        for name in z.namelist()
+                        if name not in updates and name not in removed
                     )
                 ):
                     raise ValueError("Preserved package parts changed")
+            if identity() != version:
+                raise ValueError("Source changed during editing. Re-open the current version.")
             summary = dict(
                 changed=changed,
                 visual_changed=sorted(changed_visual),
@@ -407,6 +494,8 @@ def revise(
                 if res["issues"] or any(c["unexpected"] for c in res["changes"]):
                     write_json(report, summary, source, plan)
                     raise ValueError(f"Review visual differences before publishing: {report}")
+            if identity() != version:
+                raise ValueError("Source changed while reviewing. Use the current version.")
             write_json(report, summary, source, plan)
     return summary
 
@@ -415,7 +504,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", type=Path)
     ap.add_argument("--edits", type=Path, default=None, help='Text JSON, e.g. {"2":{"old":"new"}}')
-    ap.add_argument("--images", type=Path, default=None, help='Image JSON, e.g. {"5":{"1":"/abs/fig.png"}}')
+    ap.add_argument(
+        "--images", type=Path, default=None, help='Image JSON, e.g. {"5":{"1":"/abs/fig.png"}}'
+    )
     ap.add_argument("--notes", type=Path, default=None, help='Notes JSON, e.g. {"1":"新讲稿..."}')
     ap.add_argument("--keep", default="", help="Additional explicit locks, e.g. 1,3-4")
     ap.add_argument("--engine", choices=["auto", "powerpoint", "libreoffice"], default="auto")

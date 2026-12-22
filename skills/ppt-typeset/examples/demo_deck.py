@@ -132,11 +132,17 @@ def build_demo(out_pptx: Path) -> Path:
     )
 
     # Slide 3: Academic three-line table + unified CJK chart
+    metrics = [
+        ("基线方案", "O(n^{2})", 100.0),
+        ("优化方案 A", "O(n log n)", 42.5),
+        ("优化方案 B", "O(n)", 18.2),
+    ]
+    winner = min(metrics, key=lambda item: item[2])[0]
     s3 = prs.slides.add_slide(blank)
     kit.add_chrome(
         s3,
         "02 · 模拟数据",
-        "示例中，方案 B 的延迟最低",
+        f"示例中，{winner} 的延迟最低",
         "03 / 03",
         footer_ref="来源：ppt-typeset 内置演示数据（demo_deck.py）",
     )
@@ -148,12 +154,10 @@ def build_demo(out_pptx: Path) -> Path:
         2.15,
         rows=[
             ["方案", "复杂度", "示例延迟"],
-            ["基线方案", "O(n^{2})", "100.0 ms"],
-            ["优化方案 A", "O(n log n)", "42.5 ms"],
-            ["优化方案 B", "O(n)", "18.2 ms"],
+            *[[name, cost, f"{value:.1f} ms"] for name, cost, value in metrics],
         ],
         col_widths=[1.95, 1.85, 1.75],
-        highlight_rows=[3],
+        highlight_rows=[1 + next(i for i, row in enumerate(metrics) if row[0] == winner)],
         center_cols=[1, 2],
     )
     kit.add_editorial_item(
@@ -175,10 +179,10 @@ def build_demo(out_pptx: Path) -> Path:
         1.5,
         6.1,
         4.9,
-        ["基线方案", "优化方案 A", "优化方案 B"],
-        {"延迟": [100.0, 42.5, 18.2]},
+        [name for name, _, _ in metrics],
+        {"延迟": [value for _, _, value in metrics]},
         title="单次推理延迟（毫秒）",
-        alt="基线 100，方案 A 42.5，方案 B 18.2 毫秒。模拟数据。",
+        alt="模拟数据。" + "，".join(f"{name} {v:.1f} 毫秒" for name, _, v in metrics),
         colors=[pal["muted"], pal["slate"], pal["primary"]],
     )
     chart.value_axis.maximum_scale = 120

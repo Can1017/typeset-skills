@@ -11,13 +11,8 @@ from pathlib import Path
 
 @contextmanager
 def staging_paths():
-    """Reuse only an opt-in, private, otherwise empty Word working directory."""
-    location = os.environ.get("CN_DOC_WORD_DIR")
-    if not location:
-        with tempfile.TemporaryDirectory(prefix="cnprint") as folder:
-            src = Path(folder) / (Path(folder).name + ".docx")
-            yield src, src.with_suffix(".pdf")
-        return
+    """A predictable directory lets Word reuse a narrow folder grant."""
+    location = os.environ.get("CN_DOC_WORD_DIR") or "~/Library/Caches/doc-typeset/Word"
     root = Path(location).expanduser()
     if not root.is_absolute() or root.is_symlink() or root.resolve() == Path.home():
         raise ValueError(
@@ -38,10 +33,13 @@ def staging_paths():
         src = Path(f.name)
     dest = src.with_suffix(".pdf")
     try:
-        yield src, dest
+        dest.touch(mode=0o600, exist_ok=False)
+        try:
+            yield src, dest
+        finally:
+            dest.unlink(missing_ok=True)
     finally:
         src.unlink(missing_ok=True)
-        dest.unlink(missing_ok=True)
 
 
 def render(docx, pdf):
@@ -78,7 +76,7 @@ def render(docx, pdf):
             )
         except subprocess.TimeoutExpired as exc:
             raise ValueError("Word 响应超时，请检查是否有对话框等待处理") from exc
-        if result.returncode or not dest.is_file():
+        if result.returncode or not dest.is_file() or not dest.stat().st_size:
             raise ValueError(
                 "Microsoft Word 未完成导出，请检查自动化权限和 Word 状态 "
                 + result.stderr.strip()

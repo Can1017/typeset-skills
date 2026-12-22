@@ -56,7 +56,7 @@ uv run scripts/revise.py out/demo.pptx --edits out/edits.json --keep 1,3 -o out/
 uv run scripts/check_pptx.py out/v2.pptx --delivery
 ```
 
-输出包括原稿备份、变更清单、修改前后对照图和新稿。只允许唯一匹配的段内文字替换，未指定的页默认锁定。若保留页有意外变化则停止发布新稿。需要重新设计整页时请看[增量修订说明](references/pptx_cn_pitfalls.md#增量更新工作流)。
+输出包括原稿备份、变更清单、修改前后对照图和新稿。文字替换要求唯一匹配。还支持原位换图、更新已有备注。未指定的页默认锁定。若保留页有意外变化则停止发布新稿。需要重新设计整页时请看[增量修订说明](references/pptx_cn_pitfalls.md#增量更新工作流)。
 
 ## 验收与环境
 
@@ -65,8 +65,25 @@ uv run scripts/check_pptx.py out/v2.pptx --delivery
 - 静态检查不证明真实字体可用。逐页复看拼图与大图，改后重新导出。以本次 `render.json` 的清单为准，优先使用新的输出目录。
 - [模板和原生图表接口](references/workflows.md) · [中文字体与图片处理](references/pptx_cn_pitfalls.md)
 
-运行完整回归，需安装 LibreOffice 和中日韩字体才能覆盖其导出测试。
+运行完整回归，需安装 Pandoc、LibreOffice 和中日韩字体才能覆盖其导出测试。
 
 ```bash
-uv run --with python-pptx --with python-docx --with pillow --with pymupdf --with pytest python -m pytest -q tests
+uv run --with "python-pptx>=1.0.2" --with "python-docx>=1.2" --with pillow --with pymupdf --with pytest python -m pytest -q tests
 ```
+
+## 把讲义中的公式和引用带入汇报
+
+在完整仓库的 `skills/ppt-typeset` 目录运行。复杂 Markdown、公式和本地 BibTeX 需要 Pandoc，可用 `PANDOC_BIN` 指定。独立安装时可换用自己的原稿。
+
+```bash
+uv run scripts/build_slides.py ../doc-typeset/examples/research.md --bibliography ../doc-typeset/examples/sample.bib --mode talk -o out/research.pptx
+uv run scripts/build_slides.py examples/brief.md --mode reading --compare --sample -o out/samples
+uv run scripts/inspect_style.py out/research.pptx --json out/structure.json
+uv run scripts/check_pptx.py out/research.pptx --delivery
+```
+
+![用 PowerPoint 渲染的原生公式、表号和表格](docs/equation.png)
+
+原生分类图表示例包含饼图、圆环图、堆叠柱形图和面积图。数值为虚构演示数据。制作方法见[工作流](references/workflows.md)。
+
+![四种新增原生图表的 PowerPoint 实测](docs/charts.png)

@@ -13,7 +13,20 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from deck import NS, box, catalog, index, parse_slide_list, related, text_of, write_json
+from chart_review import read_chart
+from deck import (
+    NS,
+    RID,
+    box,
+    catalog,
+    index,
+    notes,
+    parse_slide_list,
+    related,
+    relationships,
+    text_of,
+    write_json,
+)
 
 
 def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
@@ -54,6 +67,9 @@ def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
             placeholder=ref or None,
             alt=nv.get("descr", "") if nv is not None else "",
         )
+        chart = el.find(".//{http://schemas.openxmlformats.org/drawingml/2006/chart}chart")
+        if chart is not None:
+            item["chart_id"] = chart.get(RID)
         runs = []
         for para in el.findall(".//a:p", NS):
             default = para.find("a:pPr/a:defRPr", NS)
@@ -80,6 +96,9 @@ def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
                     )
                 )
         item["runs"] = runs
+        item["native_equations"] = len(
+            el.findall(".//{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath")
+        )
         if el.find(".//a:tbl", NS) is not None:
             item["rows"] = [
                 [text_of(cell) for cell in row.findall("a:tc", NS)] for row in el.findall(".//a:tr", NS)
@@ -106,7 +125,7 @@ def layout_refs(masters, layout_path):
     return {}
 
 
-def inspect_slides(pptx_path: Path, slide_spec="all"):
+def inspect_slides(pptx_path: Path, slide_spec="all", *, include_notes=False):
     with zipfile.ZipFile(pptx_path) as z:
         wh, pages = index(z)
         masters = catalog(z)
@@ -122,10 +141,17 @@ def inspect_slides(pptx_path: Path, slide_spec="all"):
             page = pages[n - 1]
             part = page["part"]
             page["layout"] = related(z, part, "slideLayout")
+            if include_notes:
+                page["notes"] = notes(z, part)
             tree = ET.fromstring(z.read(part)).find("p:cSld/p:spTree", NS)
             report["slides"][str(n)] = list(
                 elements(tree, placeholders=layout_refs(masters, page["layout"]))
             )
+            links = relationships(z, part)
+            for obj in report["slides"][str(n)]:
+                if "chart_id" in obj:
+                    target = links.get(obj["chart_id"], (None, ""))[1]
+                    obj["chart"] = read_chart(z, target)
         return report
 
 
@@ -136,6 +162,7 @@ def main() -> int:
     ap.add_argument("pptx", type=Path, help="Input .pptx file")
     ap.add_argument("--slides", default="all", help="Slide numbers, e.g. '1,2', '1-3', or 'all'")
     ap.add_argument("--json", type=Path, default=None, help="Optional output JSON path")
+    ap.add_argument("--include-notes", action="store_true", help="Include private notes in JSON")
     args = ap.parse_args()
 
     if not args.pptx.exists():
@@ -147,7 +174,7 @@ def main() -> int:
     try:
         if args.json:
             guard(args.json, ".json", args.pptx)
-        rep = inspect_slides(args.pptx, args.slides)
+        rep = inspect_slides(args.pptx, args.slides, include_notes=args.include_notes)
     except (ValueError, KeyError, ET.ParseError, zipfile.BadZipFile, OSError) as exc:
         ap.error(str(exc))
     if args.json:

@@ -2,14 +2,18 @@
 name: doc-typeset
 description: >-
   撰写、修订和排版中文或中英双语报告、方案、讲义、试卷与论文；支持审核作业要求、核对引用与修订差异，
-  交付 Markdown、Word、PDF 成品，借用 Word/PDF 范文版式，或填写含占位符的 DOCX 表单。
+  交付 Markdown、Word、PDF 成品，借用 Word/PDF 范文版式，填写含占位符的 DOCX 表单，或给 Word 正文添加原生修订和批注。
   Use for formatted writing and template-based document delivery.
-  Skip for ordinary chat rewrites, arbitrary PDF editing, or tracked changes on an existing Word file.
+  Skip for ordinary chat rewrites, arbitrary PDF editing or external reference authentication.
 ---
 
 # doc-typeset · AI 执行手册
 
 > **路径约定**：始终从本 `SKILL.md` 所在目录执行 `uv run scripts/...`；输入/输出文件使用绝对路径并写回用户项目目录；绝不覆盖原始输入或范文。
+
+## 分工
+
+模型判断读者需要、措辞、论证、来源真实性和适用边界。脚本只做本地结构、格式和显式一致性检查。不要把摘录匹配当作事实核验，也不要自动把私人稿件送往外部服务。润色时尊重用户指定文样，交付前以陌生读者视角复看结论、条件和下一步。[审阅示例](references/revisions.md)
 
 ## 1. 任务路由
 
@@ -18,6 +22,7 @@ description: >-
 | 新写、扩写或润色文稿 | 结论先行、按读者问题组织，严控修改边界 | [writing_and_style_guide.md](references/writing_and_style_guide.md) |
 | 日常文书、作业核对或润色比对 | 用 `review_writing.py --brief / --against` 核查 | [daily_writing.md](references/daily_writing.md) |
 | 直接排版（未提模板） | 按文体直接选下表预设，勿索要外部模板 | 见第 2 节 |
+| 保留 Word 修订痕迹或添加批注 | 用 `revise_docx.py` 修改唯一匹配的普通文字，另存新稿，回读原文与批注 | [revisions.md](references/revisions.md) |
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式；需封面/页眉/编号加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
 | 保留原 Word 结构并填 `{{字段}}` | 先列字段再 `fill_docx.py`；插多段正文加 `--body` | [template_workflow.md](references/template_workflow.md#填写固定-word-表单) |
 
@@ -53,9 +58,10 @@ toc: true              # true | false
 ## 3. 核心执行闭环（最小示例）
 
 ```bash
-# 标准三步闭环：体检原稿 → 生成成品（可加 --format pdf / docx）→ 渲染验收（建议加 --sheet 生成缩略图拼图）
+# 按输出格式验收：体检原稿 → 生成成品（可加 --format pdf / docx）→ 渲染验收（建议加 --sheet 生成缩略图拼图）
 uv run scripts/check_draft.py /abs/draft.md
 uv run scripts/build_doc.py /abs/draft.md -o /abs/out/result
+uv run scripts/office_check.py /abs/out/result.docx
 uv run scripts/inspect_pdf.py /abs/out/result.pdf --sheet --report /abs/out/check.json --out-dir /abs/out/previews
 ```
 

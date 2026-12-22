@@ -286,3 +286,18 @@ def render_with_toc(docx, pdf):
         if attempt < 2:
             doc.save(docx)
     raise ValueError("回填目录后分页仍有变化，请检查目录换行")
+
+
+def insert_property(parent, child):
+    """Insert only our own property, leaving template extensions untouched."""
+    from office_check import RANK
+
+    order = RANK[parent.tag.split("}")[-1]]
+    for old in list(parent):
+        if old.tag == child.tag:
+            parent.remove(old)
+    for sibling in parent:
+        if sibling.tag in order and order[sibling.tag] > order[child.tag]:
+            sibling.addprevious(child)
+            return
+    parent.append(child)

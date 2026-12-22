@@ -54,7 +54,7 @@ uv run scripts/review_writing.py revision.md --against original.md --json
 
 ### 防止润色改变事实
 
-`--against` 对照两份 Markdown 的数字及常见单位、部分约束和不确定性词、文献键、公式。字面变化和顺序变化都会提示。整段删除可能需要补写，也可能符合删减要求。两处数字不变但指代对象互换、否定范围变化或没有进入检查的文字仍需要人读。构建后另用 `--verify-docx` 或 `--verify-pdf` 核对成品。
+`--against` 对照两份 Markdown 的数字及常见单位、部分约束和不确定性词、文献键、公式。字面变化和顺序变化都会提示。整段删除可能需要补写，也可能符合删减要求。能提示部分同名组别数值互换和否定词变化。复杂指代、时间范围、因果变化和未列出的单位仍需逐句复核。用 `--style-sample` 对比指定文样，详见[审阅与原生修订](revisions.md)。构建后另用 `--verify-docx` 或 `--verify-pdf` 核对成品。
 
 ## 方法依据
 

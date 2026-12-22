@@ -7,7 +7,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from layout_template import W, props, value
-from word_layout import element
+from word_layout import element, insert_property
 
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 PARTS = {
@@ -226,6 +226,6 @@ def apply_details(doc, data, cover):
                 if key + "_fill" in data:
                     for old in pr.findall(qn("w:shd")):
                         pr.remove(old)
-                    pr.append(element("shd", fill=data[key + "_fill"], val="clear"))
+                    insert_property(pr, element("shd", fill=data[key + "_fill"], val="clear"))
                 for para in cell.paragraphs:
                     style(para, key)

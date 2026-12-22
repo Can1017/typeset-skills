@@ -25,8 +25,10 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+from chart_review import check_tables
 from deck import NS, PRES, index, notes, relationships, text_of, write_json
 from inspect_style import inspect_slides
+from office_check import issues as package_issues
 
 CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 RAW_MATH_RE = re.compile(
@@ -133,6 +135,8 @@ def audit_pptx(
 
     with zipfile.ZipFile(pptx_path) as z:
         wh, pages = index(z)
+        for msg in package_issues(z):
+            issues.append(dict(slide=0, code="INVALID_PACKAGE", severity="error", message=msg))
         style = inspect_slides(pptx_path)
         unused = unused_media(z)
         if unused:
@@ -147,6 +151,7 @@ def audit_pptx(
 
             items = style["slides"][str(idx)]
             layout_checks(items, wh, issue)
+            check_tables(items, issue)
             root = ET.fromstring(z.read(sf))
             lat_c, ea_c = Counter(), Counter()
             cjk_mismatch_samples = []
@@ -202,7 +207,9 @@ def audit_pptx(
                     }
                 )
 
-            raw_math = RAW_MATH_RE.findall(full_text)
+            raw_math = RAW_MATH_RE.findall(
+                "\n".join(obj["text"] for obj in items if obj["name"] != "Source Code")
+            )
             if raw_math:
                 issues.append(
                     {

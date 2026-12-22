@@ -1554,32 +1554,32 @@ def build_docx(
         if not any((top, bottom, left, right)):
             return
         pbdr = OxmlElement("w:pBdr")
-        for side, spec in (("top", top), ("bottom", bottom), ("left", left), ("right", right)):
+        for side, spec in (("top", top), ("left", left), ("bottom", bottom), ("right", right)):
             if spec:
                 pbdr.append(new_el(side, val=spec.get("val", "single"), sz=str(spec.get("sz", 4)),
                                    space=str(spec.get("space", 4)), color=spec.get("color", BLACK)))
-        ppr.append(pbdr)
+        word_layout.insert_property(ppr, pbdr)
 
     def set_cell_borders(cell, top=None, bottom=None):
         tcpr = cell._tc.get_or_add_tcPr()
         for old in tcpr.xpath("./w:tcBorders"):
             tcpr.remove(old)
         bdr = OxmlElement("w:tcBorders")
-        for side, spec in (("top", top), ("bottom", bottom), ("left", None), ("right", None)):
+        for side, spec in (("top", top), ("left", None), ("bottom", bottom), ("right", None)):
             if spec is None:
                 bdr.append(new_el(side, val="none"))
             else:
                 bdr.append(new_el(side, val="single", sz=str(spec["sz"]), space="0", color=spec["color"]))
-        tcpr.append(bdr)
+        word_layout.insert_property(tcpr, bdr)
 
     def set_cell_margins(cell, top=75, bottom=75, left=85, right=85):
         tcpr = cell._tc.get_or_add_tcPr()
         for old in tcpr.xpath("./w:tcMar"):
             tcpr.remove(old)
         mar = OxmlElement("w:tcMar")
-        for side, val in (("top", top), ("bottom", bottom), ("left", left), ("right", right)):
+        for side, val in (("top", top), ("left", left), ("bottom", bottom), ("right", right)):
             mar.append(new_el(side, w=str(val), type="dxa"))
-        tcpr.append(mar)
+        word_layout.insert_property(tcpr, mar)
 
     def insert_para_before(anchor_p, text="", style=None):
         np = OxmlElement("w:p")
@@ -1687,7 +1687,7 @@ def build_docx(
             e.getparent().remove(e)
         return u
 
-    compact_notes = opts["preset"] == "notes"
+    compact_notes = opts["preset"] in ("notes", "memo")
     para_after_pt = 4 if indent_pt > 0 else 8
     for nm in ["Normal", "Body Text", "First Paragraph", "Compact"]:
         if nm in d.styles or nm in ("Normal", "Body Text", "First Paragraph"):
@@ -1815,7 +1815,7 @@ def build_docx(
                 ppr = tp._p.get_or_add_pPr()
                 tabs = OxmlElement("w:tabs")
                 tabs.append(new_el("tab", val="right", leader="dot", pos=tab_twips))
-                ppr.append(tabs)
+                word_layout.insert_property(ppr, tabs)
                 hl = new_el("hyperlink", anchor=bm_name, history="1")
                 sz = 11.5 if lvl == 1 else (11.0 if lvl == 2 else 10.5)
                 ch = CH_HEAD if lvl == 1 else CH_BODY
@@ -1924,12 +1924,12 @@ def build_docx(
             pf.space_after = Pt(9)
             ppr_a = p._p.get_or_add_pPr()
             if eff_callout_style == "leftbar":
-                ppr_a.append(new_el("shd", val="clear", color="auto", fill=fill_hex))
+                word_layout.insert_property(ppr_a, new_el("shd", val="clear", color="auto", fill=fill_hex))
                 set_para_border(p, left={"sz": 20, "space": 10, "color": hex_col})
             elif eff_callout_style == "frame":
                 pf.left_indent = Pt(12)
                 pf.right_indent = Pt(12)
-                ppr_a.append(new_el("shd", val="clear", color="auto", fill="FFFFFF"))
+                word_layout.insert_property(ppr_a, new_el("shd", val="clear", color="auto", fill="FFFFFF"))
                 b_spec = {"sz": 6, "space": 8, "color": hex_col}
                 set_para_border(p, top=b_spec, bottom=b_spec, left=b_spec, right=b_spec)
             elif eff_callout_style == "rule":
@@ -1944,11 +1944,11 @@ def build_docx(
                 pf.left_indent = Pt(34)
                 pf.first_line_indent = Pt(-24)
                 pf.right_indent = Pt(8)
-                ppr_a.append(new_el("shd", val="clear", color="auto", fill=fill_hex))
+                word_layout.insert_property(ppr_a, new_el("shd", val="clear", color="auto", fill=fill_hex))
                 set_para_border(p)
             else:
                 # surface (default): borderless soft tinted paper
-                ppr_a.append(new_el("shd", val="clear", color="auto", fill=fill_hex))
+                word_layout.insert_property(ppr_a, new_el("shd", val="clear", color="auto", fill=fill_hex))
                 set_para_border(p)
             r_lbl = p.add_run(callout_prefix(kind))
             set_font(r_lbl, 11.0, ch=CH_HEAD, bold=True, color=hex_col)
@@ -2021,7 +2021,7 @@ def build_docx(
             pf.alignment = A.LEFT
             pf.keep_together = len(txt.splitlines()) <= 24
             ppr = p._p.get_or_add_pPr()
-            ppr.append(new_el("shd", val="clear", color="auto", fill=CODE_BG))
+            word_layout.insert_property(ppr, new_el("shd", val="clear", color="auto", fill=CODE_BG))
             set_para_border(p, top={"sz": 6, "space": 4, "color": GRAY_RULE}, bottom={"sz": 6, "space": 4, "color": GRAY_RULE})
             continue
         if p._p.xpath("./w:pPr/w:numPr"):
@@ -2047,9 +2047,9 @@ def build_docx(
         for old in tblpr.xpath("./w:tblBorders"):
             tblpr.remove(old)
         tb = OxmlElement("w:tblBorders")
-        for side in ("top", "bottom", "left", "right", "insideH", "insideV"):
+        for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
             tb.append(new_el(side, val="none"))
-        tblpr.append(tb)
+        word_layout.insert_property(tblpr, tb)
         for i, row in enumerate(tbl.rows):
             trpr = row._tr.get_or_add_trPr()
             trpr.append(OxmlElement("w:cantSplit"))
@@ -2105,6 +2105,9 @@ def build_docx(
     for el in d.element.xpath("//w:footnotePr/w:numRestart"):
         el.set(qn("w:val"), "continuous")
 
+    for margins in d.element.xpath("//w:sectPr/w:pgMar"):
+        if qn("w:gutter") not in margins.attrib:
+            margins.set(qn("w:gutter"), "0")
     d.core_properties.title = doc_title
     if layout:
         from layout_template import apply_word
