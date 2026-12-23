@@ -904,7 +904,7 @@ def build_pdf(
 // Subtle styling for external / document hyperlinks without altering TOC internal links
 #show link: it => {{
   if type(it.dest) == str {{
-    text(fill: rgb("#1D4ED8"))[#underline(stroke: 0.45pt + rgb("#93C5FD"), offset: 2pt)[#it]]
+    text(fill: rgb("#1D4ED8"))[#it]
   }} else {{
     it
   }}
