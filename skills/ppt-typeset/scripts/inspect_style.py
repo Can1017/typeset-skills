@@ -68,6 +68,8 @@ def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
             placeholder=ref or None,
             alt=nv.get("descr", "") if nv is not None else "",
         )
+        blip=el.find("./p:blipFill/a:blip",NS)
+        if blip is not None:item["picture_id"]=blip.get("{%s}embed"%NS["r"])
         chart = el.find(".//{http://schemas.openxmlformats.org/drawingml/2006/chart}chart")
         if chart is not None:
             item["chart_id"] = chart.get(RID)

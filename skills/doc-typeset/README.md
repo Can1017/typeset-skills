@@ -89,6 +89,17 @@ uv run scripts/build_doc.py examples/lesson.md --template ref.docx --deep-templa
 
 ---
 
+### 先看模板识别结果
+
+想沿用期刊样式时，可以说「把正文、双语摘要和表题的识别结果列给我，先试排两页」。给空白表单时，可以说「只填课程名和课时，保留签字栏和合并单元格」。
+
+```bash
+uv run scripts/build_doc.py --inspect-template --deep-template --template journal.docx --save-layout out/journal.json
+uv run scripts/fill_docx.py form.docx --scan-cells
+```
+
+[复用版式、映射分节或填写空白格](references/template_workflow.md#多节与双语)
+
 ## 排字选型速览
 
 ### 5 套内置字体方案（`--font-pack` / `font_pack`）

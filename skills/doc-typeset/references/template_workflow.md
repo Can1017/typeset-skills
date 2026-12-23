@@ -14,7 +14,7 @@ uv run scripts/build_doc.py draft.md --template @课程 -o result
 ```
 
 - 指定 `--template` 即可直接导出。保存和预览均可选，仅在用户需要复用时保存到版式库。预览会临时排完整稿，只输出第 1 页 PNG。控制台给出识别结果和采样数量。
-- DOCX 和 DOTX 提取末节的纸张、四边页边距、常见命名样式和手工设置。前两个居中段落可能被识别为标题或副标题。普通段落按属性取众数。核对标题、字体和缩进是否匹配。若不匹配，保存到任务目录的 JSON，修改并用 `--template 修改后.json` 再试。
+- DOCX 和 DOTX 提取末节的纸张、四边页边距、常见命名样式和手工设置。优先采样叙述段，识别前几段居中的主标题，并按文字标签、段落样式及大纲级别分开统计。彩色编辑说明可能干扰取样，查看 notes 和 samples。核对标题、字体和缩进是否匹配。若不匹配，保存到任务目录的 JSON，修改并用 `--template 修改后.json` 再试。
 - 文本型 PDF 的识别由 PyMuPDF 完成。通过前八页估计正文和标题字体、字号、颜色和粗细，读取首页纸张。印刷或扫描图像无法可靠提供这些信息。遇到扫描件或旧版 DOC 时优先找可编辑原件。
 - 仅提取格式。原文、外部关系、页眉文字、签名和校徽不会复制。表格、提示框与独立封面使用内置布局。已识别属性优先，缺项回退预设。Word 与 Typst 的字体替代、行距及分页可能不同。需要跟随 Word 分页时用 `--pdf-engine libreoffice`，详见主说明。
 - `@名称` 默认对应 `~/.config/cn-doc-typeset/templates/名称.json`，可设置环境变量 `CN_DOC_TEMPLATE_DIR`。保存不覆盖已有文件。JSON 也可以独立于版式库分享，检查字体授权与机器可用性。
@@ -48,7 +48,7 @@ uv run scripts/fill_docx.py 申请表.docx
 uv run scripts/fill_docx.py 申请表.docx --data fields.json -o 已填写.docx
 ```
 
-例如表单写有 `{{课程}}` 和 `{{学期}}` 时，可使用 `{"课程":"算法分析与设计","学期":"秋季"}`。缺失字段、额外字段、跨行占位符和已存在的输出路径都会被拒绝。仅用于可信的无宏表单，不执行模板指令。模板其余内容保留，包括旧文字、作者、批注和外部链接，交付前需检查。此模式不支持将任意 Markdown 插入表单或自动猜测空白区域。
+例如表单写有 `{{课程}}` 和 `{{学期}}` 时，可使用 `{"课程":"算法分析与设计","学期":"秋季"}`。缺失字段、额外字段、跨行占位符和已存在的输出路径都会被拒绝。仅用于可信的无宏表单，不执行模板指令。模板其余内容保留，包括旧文字、作者、批注和外部链接，交付前需检查。任意 Markdown 和空白区域不能用占位符模式填写。无字段的普通表格用下方的坐标模式。
 
 ## 保留原 Word 模板并插入正文
 
@@ -81,3 +81,35 @@ uv run scripts/build_doc.py examples/field_study.md --template out/journal.json 
 正文、表题、图题与来源可分别指定。中文与西文字体分别使用 `font` 和 `latin_font`，按字符设置的首行缩进换算成磅。`--indent` 显式覆盖模板正文缩进。来源行默认左对齐、缩进为零，指定来源样式时按模板执行。文本 PDF 只能估计部分样式与对齐，需复核。页眉、封面和表格细节仍需 `--deep-template`，保留原版标志和签章区域请用可信的空白表单与 `fill_docx.py`。
 
 论文和考试预设中，提醒标记转换为正文，不会生成装饰性标签或框。讲义和教程保留浅底文字标签。显式指定 `--callout-style` 时以此为准。若标记本身承担安全警示含义，应在原句中写出警告或选择保留标签。
+
+## 多节与双语
+
+先只看提取结果。保存的 JSON 可本地修正或交给另一位作者复用。它包含格式参数和取样统计，不复制签名、示例文字或页眉内容。不要把包含私人名称的样式映射或表单值发到公开仓库。
+
+```bash
+uv run scripts/build_doc.py --inspect-template --template journal.docx --deep-template --save-layout out/journal.json
+uv run scripts/build_doc.py paper.md --template out/journal.json --deep-template --format docx --section-start "1　数据与方法" -o out/paper
+uv run scripts/office_check.py out/paper.docx
+```
+
+- 读 `samples` 和 `notes`。Word 的零行距不作为显式行距。对格式说明、参考文献、标题和正文分开取样。若主色本身是亮色，请用 `--style-map` 明确指定正文。手写 JSON 的行距仍须有效。
+- Word 可映射 `abstract`、`keywords`、`title_en`、`abstract_en`、`keywords_en`、`body_en`。将“摘要”“关键词”“Abstract”“Keywords”分别放在独立段落的开头。英文题名需在首节正文标题前，过长或混合字符时请检查识别结果。双语图表题按相邻段落处理，英文表题放表前，英文图题跟在中文图题之后。
+- `page` 仍以毫米计。深度配置 `word.sections` 按原顺序保留以 twip 计的纸张、边距、页眉和页脚距离、栏间距，以及栏数和起始方式。默认取末节页面参数。分节排版按顺序给出每一新节首段的完整文字，每节一个 `--section-start`，须唯一且前面为普通段落。建议用明确写出的章节编号。脚本不引入原范文的脚注标记或分节关系。连续分节间一两 twip 的纸张误差会被统一。
+- 分节映射用于单节生成稿，不要叠加单独封面。仅适用于 Word 输出，PDF 请用 `--pdf-engine word` 或 `--pdf-engine libreoffice`。不等宽栏、不同节内的复杂表格、浮动对象和专属页眉仍需人工复核。检查公式是否单独占页，避免标题后只剩一行。严格保留原件结构时优先填表。
+
+## 空白格
+
+```bash
+uv run scripts/fill_docx.py form.docx --scan-cells > cells.json
+uv run scripts/fill_docx.py form.docx --cells cells.json
+uv run scripts/fill_docx.py form.docx --cells cells.json -o filled.docx
+uv run scripts/office_check.py filled.docx --baseline form.docx
+```
+
+扫描后，保留坐标与标签，仅填写 `text`。第二条命令只列出将写入的坐标，不改文档。下面的范例定位到主文档第 1 张表、第 2 行、网格第 3 列。左侧最近的非空标签应为“课程名称”。
+
+```json
+{"1.2.3":{"label":"课程名称","text":"影像判读\n课堂练习"}}
+```
+
+编号从 1 开始，横向合并格按网格宽度计数，纵向合并格只编辑起始格。留空或删去条目即跳过。目标非空、标签变化、嵌套表、控件、域及续格不作为空格处理。已有“教学目标”等说明的格子仍需先在副本里明确标出可填部分。签名和未知信息留空。换行用 `\n`，不改变行高、合并关系或原表其他位置。保存后检查是否有固定行高截字或分页溢出。

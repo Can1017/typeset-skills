@@ -14,7 +14,7 @@ uv run scripts/build_slides.py report.docx --compare --engine libreoffice -o out
 | Word DOCX | 按标题样式分段，抽取正文、超链接、段内图片、简单表格与常见分类图的缓存数据。§ 后为文档块序号 | 复杂浮动对象、合并单元格、页眉、脚注、图例单位与缺失数据需查原文。堆叠、组合等复杂图不自动转换 |
 | PDF | 按物理页提取文本层与链接，有图、矢量内容或无文字层的页保留源页图 | 不做 OCR 或反推图表数值。双栏顺序、裁切和扫描页需复核 |
 
-默认每页分配 45 秒。给定总秒数后按文字量和图表加权分配。现场版优先选前三句、公式、图表标题以及带有常见限制词的句子和相邻前文，其他句子移入备注与 `omitted`。阅读版保留抽取出的全部正文。过长段落拆页。每个图表单独成页，长表每六行续页。讲稿、问题与引用写入备注和同名 `.script.json`。后者还包含原段落摘录，供复核使用。演讲前按实际语速试讲。证据不足的结论回原文查证。
+默认每页分配 45 秒。给定总秒数后按文字量和图表加权分配。现场版优先选前三句、公式、图表标题以及带有常见限制词的句子和相邻前文，其他句子移入备注与 `omitted`。阅读版保留抽取出的全部正文。过长段落拆页。每个原生图表单独成页，图片可同页成组，长表每六行续页。段落拆页时不重复最后一个素材。讲稿、问题与引用写入备注和同名 `.script.json`。后者还包含原段落摘录，供复核使用。演讲前按实际语速试讲。证据不足的结论回原文查证。
 
 ### 公式与引文
 
@@ -32,7 +32,7 @@ uv run scripts/inspect_style.py edited.pptx --slides 1,3-5 --json out/style.json
 uv run scripts/build_slides.py examples/brief.md --template school.potx --layout 1:2 -o out/school.pptx
 ```
 
-查看 `template_manifest.json` 的 `masters`、`layouts`、`placeholders`、`colors`、`fonts` 与 `order`。版式号按母版内顺序从 1 开始。省略 `--layout` 自动选择包含标题和正文或内容框的版式。原生母版、背景、主题、占位符和母版上的标识继续生效。默认在各母版中按素材数量优先选单栏或双栏。全局 `--layout` 可覆盖自动选择，`--layouts plan.json` 的优先级更高，例如 `{"1":"1:1","3":"2:4"}`。版式需要标题及正文、内容或副标题槽位，使用封面时请先确认文字量。已有示例页被移除，独立贴在示例页上的装饰不会复制。所选版式曾启用且不含外部关系的日期、页码字段及页脚文字可随版式复制，交付前检查是否需要改动。只有一个正文框时遇图表会在框内分栏。宏、链接到旧幻灯片的母版和缺少必要占位符的版式需先处理。
+查看 `template_manifest.json` 的 `masters`、`layouts`、`placeholders`、`colors`、`fonts` 与 `order`。版式号按母版内顺序从 1 开始。省略 `--layout` 自动选择包含标题和正文或内容框的版式。原生母版、背景、主题、占位符和母版上的标识继续生效。默认在各母版中按素材数量优先选单栏或双栏。全局 `--layout` 可覆盖自动选择，`--layouts plan.json` 的优先级更高，例如 `{"1":"1:1","3":"2:4"}`。版式需要标题及正文、内容或副标题槽位，使用封面时请先确认文字量。默认移除示例页。需要复用页内装饰时，先看 example_art，再用 --example 或逐页计划。所选版式曾启用且不含外部关系的日期、页码字段及页脚文字可随版式复制，交付前检查是否需要改动。只有一个正文框时遇图表会在框内分栏。宏、链接到旧幻灯片的母版和缺少必要占位符的版式需先处理。
 
 ## 原生组件
 
@@ -91,3 +91,33 @@ uv run scripts/build_slides.py talk.md --template school.pptx --layouts layouts.
 `--focus` 接受按页的一至两组数字和说明，限纯文字页。`--plan` 接受按页的 `section`、`credit`、`role`、`notes`、`seconds` 或 `chart`，可同时使用。`role` 取 cover、content、data、picture、steps、focus、closing。逐页秒数须填全且与总时长一致。转换表格时第一列是唯一类别，其余列为原始数值，单位写在表头。百分数字符串和重复类别会被拒绝。原始表格留在讲稿 JSON，勿将私人记录直接外发。
 
 `render.json` 的 `pages_detail[].design` 包含标题与正文的字号比、细字、均匀底色上的低对比提示、文字左边界和纵向分布。`design.longest_repeat` 记录重复版式长度。启发式指标只用于复查，不能判断叙事和审美。文字小于 12 磅、颜色复杂或连续四页使用同一布局时，尤其要看实际画面。
+
+## 图片和示例页
+
+先查看模板清单和示例页，再决定是否复制页内装饰。只要母版时保持默认，校徽直接贴在示例页上时启用 `--example`。从零制作可省略模板和示例页参数。
+
+```bash
+uv run scripts/extract_template.py school.pptx --out-dir out/ref --sheet
+uv run scripts/build_slides.py lesson.md --template school.pptx --example 5 --image-group pair --image-variants -o out/options
+uv run scripts/build_slides.py lesson.md --template school.pptx --plan plan.json --scenario lesson -o out/lesson.pptx
+uv run scripts/check_pptx.py out/lesson.pptx --delivery --report out/lesson-check.json
+uv run scripts/inspect_pptx.py out/lesson.pptx --sheet --out-dir out/lesson-preview
+```
+
+`example_art` 的键是模板原始页码，从 1 开始。每个候选对象都有 ID、位置、重复页数及建议标志。默认只借用重复出现的小型边缘装饰。指定 `keep_shapes` 可明确选择封面背景或单次出现的图形，空列表表示不复制装饰。只支持无正文、无动作的普通顶层形状和常见嵌入式位图。组合图形、母版外的旧文字、旧备注和动画不会随示例页迁移。位图本身可能包含姓名或旧项目名，需目视确认。
+
+一个两页的计划可以这样写。ID 仅作演示，使用前要换成实际清单中的 ID。区域按左、上、宽、高填写，单位英寸。
+
+```json
+{
+  "1":{"role":"cover","example":1,"keep_shapes":[42,40,3],"region":[8,2,5,3],"ink":"FFFFFF","seconds":20},
+  "2":{"example":5,"visual":"right","highlight":["4 米","第 2 次水平航程"],"accent":"970008","credit":"NASA 飞行日志","seconds":40}
+}
+```
+
+- 输入同一标题下连续两张或三张图片，默认等宽分区并排。超过三张时按两张分组。图片来自同一节也可能用途不同，按标题拆开或指定 `--image-group single`。支持 `auto`、`single`、`pair`、`triple`。原图比例不同时完整显示，不保证地理比例尺相同。
+- 单图可以用 `left`、`right` 或 `top`。双图和三图用 `compare` 将说明放在图片上方，或 `top` 将图片放在说明上方。默认完整显示图片。明确要裁满时使用 `--image-fit cover`，可用 `"point":[0.5,0.9]` 把关注点靠下，坐标从左上角的 0 到右下角的 1。成组图共用关注点。避免对证据图裁切。
+- `--image-variants` 在新目录输出各候选 PPTX 和预览，需本地渲染引擎。位置选择与实际排版引擎有关。手工绑定 `--slots` 默认单图，不与重新编排的图组、重点数字或示例页组合。示例页本身决定版式，不能再为同一页指定 `--layout`。图文编排保留母版及可用的标题框，在内容区域另放可编辑文本、原生图表和图片。模板有页脚、固定声明或右侧校标时先看导图，必要时用 `region` 避让。
+- `highlight` 是作者指定的数值和标签，可以与图表同页。资料来源单独放 `credit`。限时汇报可用 `--scenario briefing` 前移第一张显式重点页，保留标记为 `cover` 的首页。教学用 `--scenario lesson` 保留顺序。以原顺序配置计划，核对讲稿中的“下一页”和 `original_page`。若要按页固定槽位或逐页指定母版版式，保持原顺序。
+- 读回 `pictures` 的图注和原始尺寸、`kept_art`、`unresolved_images`、`omitted`。缺图时记录用途并另找素材。常见 PNG 和 JPEG 会保留原始文件数据，公开前留意图片元数据。脚本不自动联网或生图。
+- `SMALL_FIGURE` 提示正文区带图注、图片占位符等证据图的面积不足页面 5.5%。`REPEATED_FIGURE` 提示同一图片连续三页出现。`SOURCE_AT_EDGE` 提示贴边的来源文字。规则只用于发现复核点，母版、装饰、旋转和有意重复的讲解图需结合实际显示判断。别把检查无报错当成投影效果合格。

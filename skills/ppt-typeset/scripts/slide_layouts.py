@@ -169,7 +169,7 @@ def role_for(item, number, total, style):
         if specified not in NAMES:
             raise ValueError(f"Unknown layout role: {specified}")
         return specified
-    if "figure" in item:
+    if "figure" in item or "gallery" in item:
         return "picture"
     if "metrics" in item:
         return "focus"
@@ -233,6 +233,25 @@ def choose(prs, item, role, explicit):
                 score -= 6
             if asset and asset in kinds:
                 score -= 5
+                frames = [p for p in layout.placeholders if p.placeholder_format.type == asset]
+                if all(
+                    (p.width or 0) * (p.height or 0) < prs.slide_width * prs.slide_height * 0.08
+                    for p in frames
+                ):
+                    score += 16
+            if (
+                needs_media
+                and max(
+                    (
+                        (p.width or 0) * (p.height or 0)
+                        for p in layout.placeholders
+                        if p.placeholder_format.type in TEXT
+                    ),
+                    default=0,
+                )
+                < prs.slide_width * prs.slide_height * 0.08
+            ):
+                score += 8
             if layout.name == NAMES[role]:
                 score -= 12
             elif layout.name in NAMES.values():
@@ -327,19 +346,13 @@ def insert_picture(ph, item):
     """Use a real picture placeholder. Fit entire illustrations unless explicitly cropped."""
     from io import BytesIO
 
-    from PIL import Image
-
     blob, alt = item["figure"]
     x, y, w, h = rect(ph)
     pic = ph.insert_picture(BytesIO(blob))
     pic._element.xpath(".//p:cNvPr")[0].set("descr", alt)
-    if item.get("fit") == "cover":
-        return
-    with Image.open(BytesIO(blob)) as im:
-        scale = min(w / im.width, h / im.height)
-        iw, ih = im.width * scale, im.height * scale
-    pic.crop_top = pic.crop_bottom = pic.crop_left = pic.crop_right = 0
-    pic.left, pic.top, pic.width, pic.height = map(Inches, (x + (w - iw) / 2, y + (h - ih) / 2, iw, ih))
+    from image_pages import fit
+
+    fit(pic, blob, (x, y, w, h), item.get("fit", "contain"), item.get("point", (0.5, 0.5)))
 
 
 def fill_external(s, item, bindings):

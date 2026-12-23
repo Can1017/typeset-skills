@@ -2,7 +2,7 @@
 name: doc-typeset
 description: >-
   撰写、修订和排版中文或中英双语报告、方案、讲义、试卷与论文；支持审核作业要求、核对引用与修订差异，
-  交付 Markdown、Word、PDF 成品，借用 Word/PDF 范文版式，填写含占位符的 DOCX 表单，或给 Word 正文添加原生修订和批注。
+  交付 Markdown、Word、PDF 成品，借用 Word/PDF 范文版式，填写有占位符或空白表格的 DOCX 表单，或给 Word 正文添加原生修订和批注。
   Use for formatted writing and template-based document delivery.
   Skip for ordinary chat rewrites, arbitrary PDF editing or external reference authentication.
 ---
@@ -24,6 +24,8 @@ description: >-
 | 直接排版（未提模板） | 按文体直接选下表预设，勿索要外部模板 | 见第 2 节 |
 | 审阅或写入 Word 修订痕迹与批注 | 先用 `revise_docx.py --inspect` 读取已有修订与批注锚点；写入时用 `revise_docx.py --author --edits` 另存新稿并回读 | [revisions.md](references/revisions.md) |
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式。自定义 Word 样式可配 `--style-map`，需封面、页眉、编号时加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
+| 研究期刊、多节范文或双语模板 | `--inspect-template --deep-template` 预检并保存 JSON。看取样量、说明颜色、摘要和分节，必要时修正 JSON。按唯一段落指定 `--section-start` | [多节与双语](references/template_workflow.md#多节与双语) |
+| 空白表单没有占位符 | `fill_docx.py --scan-cells`，按坐标和左侧标签填写，先用 `--cells` 预览。含原文的格子用其他编辑流程 | [空白格](references/template_workflow.md#空白格) |
 | 保留原 Word 结构并填 `{{字段}}` | 先列字段再 `fill_docx.py`；插多段正文加 `--body` | [template_workflow.md](references/template_workflow.md#填写固定-word-表单) |
 
 需要把成稿转成汇报时，可选用独立安装的 `ppt-typeset`。首选 Markdown 或 DOCX 原稿，使用其 `scripts/build_slides.py`，检查讲稿中的出处与图表。只需文档交付时无需安装 PPT 技能。
@@ -95,5 +97,5 @@ uv run scripts/build_doc.py /abs/draft.md --template /abs/ref.docx --deep-templa
 ## 5. 交付硬规则
 
 1. **绝不编造**：缺失的数字、引用、人名与表单值严禁补造；只排版已有稿件时保留原文数据与公式，发现疑点单独告知。
-2. **必查成品**：交付前运行 `inspect_pdf.py` 并查看实际渲染图（重点核对封面、目录、表图、公式、代码与分页）；含目录电子版加 `--require-internal-links`。
+2. **必查成品**。Word 运行 `office_check.py`，复核重复样式 ID、失效脚注和尾注引用。交付前运行 `inspect_pdf.py` 并查看实际渲染图（重点核对封面、目录、表图、公式、代码与分页）；含目录电子版加 `--require-internal-links`。
 3. **如实报告**：仅对实际运行验证过的引擎与环境声称通过；清楚列出交付路径、关键假设与版式限制。

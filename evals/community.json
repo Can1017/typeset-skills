@@ -1,0 +1,14 @@
+{
+  "word": {
+    "repo": "Gostyan/docx-skill-4-cn-paper",
+    "revision": "e3b2f7edd2aa7c6d96c16e594035ebc906c2faf4",
+    "skill": "docx-editor-cn",
+    "files": ["SKILL.md", "scripts/office/unpack.py", "scripts/office/pack.py", "scripts/table.py", "scripts/formula.py"]
+  },
+  "slides": {
+    "repo": "hugohe3/ppt-master",
+    "revision": "55c6df11c0f2655093904960d2f6692027ae124f",
+    "skill": "skills/ppt-master",
+    "files": ["SKILL.md", "scripts/pptx_to_svg.py", "scripts/svg_quality_checker.py", "scripts/svg_to_pptx.py"]
+  }
+}

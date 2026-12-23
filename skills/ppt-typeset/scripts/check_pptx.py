@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import math
+from hashlib import sha256
 import re
 import sys
 import unicodedata
@@ -49,7 +50,16 @@ def layout_checks(items, size, issue):
         x, y, w, h = (box[k] for k in "xywh")
         name = obj["group"] + obj["name"]
         if min(x, y, size[0] - x - w, size[1] - y - h) < -0.01:
-            issue("OUT_OF_BOUNDS", name, "error")
+            # Ignore only clipping of explicitly copied, non-text background artwork.
+            if (
+                obj["text"]
+                or obj["kind"] not in ("sp", "pic")
+                or not re.fullmatch(r"Template art \d+", obj["name"])
+                or min(x + w, y + h, size[0] - x, size[1] - y) <= 0
+            ):
+                issue("OUT_OF_BOUNDS", name, "error")
+        if not obj["text"] and re.fullmatch(r"Template art \d+", obj["name"]):
+            continue
         if obj["kind"] == "cxnSp" or (obj["kind"] == "sp" and not obj["text"]):
             continue
         is_full_bg = obj["kind"] == "pic" and (w * h) >= 0.80 * (size[0] * size[1])
@@ -145,6 +155,8 @@ def audit_pptx(
             issues.append(
                 dict(slide=0, code="UNUSED_MEDIA", severity="warning", message=", ".join(unused))
             )
+        last_images = {}
+        media_hashes = {}
         title_fonts_by_slide: list[tuple[int, str]] = []
         for page in pages:
             idx, sf = page["slide"], page["part"]
@@ -155,6 +167,53 @@ def audit_pptx(
             items = style["slides"][str(idx)]
             layout_checks(items, wh, issue)
             check_tables(items, issue)
+            links = relationships(z, sf)
+            seen = set()
+            for obj in items:
+                bounds = obj["bbox_in"]
+                if not bounds:
+                    continue
+                x, y, w, h = (bounds[k] for k in "xywh")
+                text = obj["text"].strip()
+                if (
+                    obj["name"] == "Credit"
+                    or re.match(
+                        r"^(?:来源|资料来源|图片来源|图源|数据来源|source[s]?)[：:　 ]", text, re.I
+                    )
+                ) and (y + h > wh[1] - 0.065 or x < 0.07 or x + w > wh[0] - 0.07):
+                    issue("SOURCE_AT_EDGE", obj["name"])
+                if obj["kind"] != "pic" or not obj.get("picture_id"):
+                    continue
+                area = w * h / (wh[0] * wh[1])
+                if (
+                    y + h < wh[1] * 0.2
+                    or y > wh[1] * 0.85
+                    or area >= 0.8
+                    or re.fullmatch(r"Template art \d+", obj["name"])
+                ):
+                    continue
+                if area < 0.055 and (obj["placeholder"] or obj.get("alt") or obj["name"] == "Figure"):
+                    issue(
+                        "SMALL_FIGURE",
+                        f"{obj['name']} uses {area:.1%} of slide. Check at projection size.",
+                    )
+                kind, media = links.get(obj["picture_id"], (None, None))
+                if kind != "image" or media not in z.NameToInfo:
+                    continue
+                if media not in media_hashes:
+                    media_hashes[media] = sha256(z.read(media)).digest()
+                digest = media_hashes[media]
+                if digest in seen:
+                    continue
+                seen.add(digest)
+                previous, streak = last_images.get(digest, (0, 0))
+                streak = streak + 1 if previous == idx - 1 else 1
+                last_images[digest] = (idx, streak)
+                if streak == 3:
+                    issue(
+                        "REPEATED_FIGURE",
+                        f"{obj['name']} on slides {idx - 2}–{idx}. Confirm intentional reuse.",
+                    )
             root = ET.fromstring(z.read(sf))
             lat_c, ea_c = Counter(), Counter()
             cjk_mismatch_samples = []
@@ -174,7 +233,9 @@ def audit_pptx(
                     t_runs = [
                         r
                         for r in obj["runs"]
-                        if (r["text"] or "").strip() and (r["size_pt"] or 0) >= 20 and (r["ea"] or r["latin"])
+                        if (r["text"] or "").strip()
+                        and (r["size_pt"] or 0) >= 20
+                        and (r["ea"] or r["latin"])
                     ]
                     joined = "".join(r["text"] for r in t_runs).strip()
                     if t_runs and (CJK_RE.search(joined) or sum(ch.isalpha() for ch in joined) >= 4):

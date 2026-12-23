@@ -16,9 +16,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import ppt_kit as kit
+import image_pages
 import slide_layouts as layouts_api
 from deck import guard, index, save_deck, write_json
-from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER as PH
 from pptx.util import Inches
@@ -34,7 +34,7 @@ def times(entries, total):
         raise ValueError("Provide at least one second per slide")
     weights = [
         max(24, sum(map(len, e["body"])))
-        + 30 * int(any(k in e for k in ("figure", "table", "chart", "code")))
+        + 30 * int(any(k in e for k in ("figure", "gallery", "table", "chart", "code")))
         for e in entries
     ]
     quotas = [(total - len(entries)) * w / sum(weights) for w in weights]
@@ -181,17 +181,12 @@ def evidence(slide, item, rect, palette=None):
                 sans_font="Consolas" if line.isascii() else kit.DEFAULT_SANS,
             )
     elif "figure" in item:
-        blob, alt = item["figure"]
-        with Image.open(BytesIO(blob)) as im:
-            factor = min(w / im.width, h / im.height)
-        iw, ih = im.width * factor, im.height * factor
-        shape = slide.shapes.add_picture(
-            BytesIO(blob), Inches(x + (w - iw) / 2), Inches(y + (h - ih) / 2), Inches(iw), Inches(ih)
-        )
-        shape._element.xpath(".//p:cNvPr")[0].set("descr", alt)
+        image_pages.picture(slide, item["figure"], rect, item)
     elif "table" in item:
         if item.get("caption"):
-            kit.add_textbox(slide, x, y, w, 0.45, item["caption"], 15, kit.PALETTE_DEFAULT["slate"], True)
+            kit.add_textbox(
+                slide, x, y, w, 0.45, item["caption"], 15, kit.PALETTE_DEFAULT["slate"], True
+            )
             y += 0.55
             h -= 0.55
         rows = item["table"]
@@ -200,6 +195,10 @@ def evidence(slide, item, rect, palette=None):
         kit.add_three_line_table(slide, x, y, w, min(h, len(rows) * 0.72), rows, font_size=14)
     elif "chart" in item:
         chart = kit.add_chart(slide, x, y, w, h, **item["chart"])
+        if "accent" in item and item["chart"]["kind"] in ("column", "bar") and len(chart.series) == 1:
+            series = chart.series[0]
+            series.format.fill.solid()
+            series.format.fill.fore_color.rgb = kit.RGBColor.from_string(item["accent"])
         if "source_rows" in item and item["chart"]["kind"] in ("column", "bar"):
             from pptx.enum.chart import XL_LABEL_POSITION
             from pptx.util import Pt
@@ -221,7 +220,9 @@ def evidence(slide, item, rect, palette=None):
 
 
 def speech(item, seconds):
-    source = " · ".join([item["source"], *item["refs"]])
+    source = " · ".join(dict.fromkeys(filter(None, [item["source"], item.get("credit"), *item["refs"]])))
+    if item.get("highlight"):
+        source += "\n重点　" + "　".join(item["highlight"])
     if item.get("script"):
         return f"建议 {seconds} 秒\n{item['script']}\n\n来源　{source}"
     title = item["title"]
@@ -230,7 +231,7 @@ def speech(item, seconds):
     if "table" in item:
         table = item["table"]
         question = f"表中「{table[0][-1]}」的统计口径是什么？" if table else question
-    elif "figure" in item:
+    elif image_pages.images(item):
         question = f"图中哪些细节支持「{title}」？"
     elif "chart" in item:
         question = "这张图的类别、单位和比较基准如何确定？"
@@ -273,12 +274,30 @@ def build(
     layouts=None,
     slots=None,
     template_text=None,
+    example=None,
 ):
+    if not entries:
+        raise ValueError("Provide at least one slide")
     if (layout or layouts or slots or template_text is not None) and not template:
         raise ValueError("--layout requires --template")
+    if (example is not None or any("example" in e for e in entries)) and not template:
+        raise ValueError("Example pages require --template")
     prs = template_deck(template) if template else Presentation()
     if template:
         from template_text import update_master_text
+        from example_slides import candidates, decorate
+
+        with ZipFile(template) as z:
+            wh, pages = index(z, allow_empty=True)
+            inventory = candidates(z, pages, wh)
+        if (
+            any(r["suggested"] for rows in inventory.values() for r in rows)
+            and not example
+            and not any(e.get("example") for e in entries)
+        ):
+            print(
+                "Repeated artwork lives on sample slides. Review example_art and use --example to keep it."
+            )
 
         retained, counts = update_master_text(prs, {} if template_text is None else template_text)
         if retained:
@@ -313,13 +332,28 @@ def build(
         raise ValueError("Expected a slide number to layout mapping")
     plan = []
     if any("duration" in e for e in entries):
+        if not all(type(e.get("duration")) == int and e["duration"] > 0 for e in entries):
+            raise ValueError("Specify positive durations for all slides")
         durations = [e["duration"] for e in entries]
         if seconds is not None and sum(durations) != seconds:
             raise ValueError("Plan time differs from --seconds")
     else:
         durations = times(entries, 45 * len(entries) if seconds is None else seconds)
     for n, (item, duration) in enumerate(zip(entries, durations), 1):
-        asset = any(k in item for k in ("chart", "table", "figure", "code"))
+        item = dict(item)
+        selected = item.get("example", example)
+        if selected is not None:
+            if (
+                type(selected) != int
+                or selected < 1
+                or selected > len(pages)
+                or pages[selected - 1]["hidden"]
+            ):
+                raise ValueError("Select a visible, existing example slide")
+            item["example"] = selected
+        if "keep_shapes" in item and selected is None:
+            raise ValueError("keep_shapes requires an example slide")
+        asset = any(k in item for k in ("chart", "table", "figure", "gallery", "code"))
         role = layouts_api.role_for(item, n, len(entries), style)
         if "metrics" in item:
             metrics = item["metrics"]
@@ -335,7 +369,51 @@ def build(
                 )
             ):
                 raise ValueError("Use one or two [value, label] pairs on a text-only slide")
-        if template:
+        visual = bool(
+            selected
+            or "gallery" in item
+            or any(k in item for k in ("highlight", "region", "ink", "accent", "visual"))
+        )
+        bindings = slots.get(str(n), slots.get("default", {}))
+        if visual:
+            from deck import related
+
+            if bindings or (selected and layouts.get(str(n), layout)):
+                raise ValueError("Choose visual composition or manual layout/slot bindings")
+            if selected:
+                page = pages[selected - 1]
+                with ZipFile(template) as z:
+                    target = related(z, page["part"], "slideLayout")
+                    native = next(
+                        (
+                            candidate
+                            for master in prs.slide_masters
+                            for candidate in master.slide_layouts
+                            if str(candidate.part.partname).lstrip("/") == target
+                        ),
+                        None,
+                    )
+                    if native is None:
+                        raise ValueError("Example does not reference an available layout")
+                    slide = prs.slides.add_slide(native)
+                    item["kept_art"] = decorate(
+                        z, slide, page, inventory[selected], item.get("keep_shapes")
+                    )
+            else:
+                choice = layouts.get(str(n), layout)
+                if template:
+                    native = (
+                        layouts_api.match_layout(prs, choice)
+                        if choice
+                        else image_pages.visual_layout(prs)
+                    )
+                else:
+                    native = builtins["picture" if image_pages.images(item) else "content"]
+                slide = prs.slides.add_slide(native)
+            rect = image_pages.compose(
+                prs, slide, item, role, kit.get_palette(palette or "swiss_slate")["primary"], wrap_prose
+            )
+        elif template:
             native = layouts_api.choose(prs, item, role, layouts.get(str(n), layout))
             slide, rect = inherit(prs, native, item, slots.get(str(n), slots.get("default", {})))
         else:
@@ -371,7 +449,8 @@ def build(
                 notes=notes,
                 layout=slide.slide_layout.name,
                 design="template" if template else style,
-                **{k: clean(v) for k, v in item.items() if k not in ("figure", "equations")},
+                pictures=image_pages.image_info(item),
+                **{k: clean(v) for k, v in item.items() if k not in ("figure", "gallery", "equations")},
             )
         )
     sidecar = path.with_suffix(".script.json")
@@ -388,6 +467,18 @@ def main():
     ap.add_argument("--mode", choices=("talk", "reading"), default="talk")
     ap.add_argument("--layouts", type=Path, help="JSON slide to master:layout overrides")
     ap.add_argument("--template", type=Path)
+    ap.add_argument(
+        "--example", type=int, help="Reuse a template example's layout and recurring edge artwork"
+    )
+    ap.add_argument("--image-group", choices=("auto", "single", "pair", "triple"), default="auto")
+    ap.add_argument(
+        "--scenario",
+        choices=("briefing", "lesson"),
+        help="Use the first explicit key finding to open, or preserve the teaching sequence",
+    )
+    ap.add_argument(
+        "--image-variants", action="store_true", help="Compare photo positions in a fresh directory"
+    )
     ap.add_argument("--layout", help="Unique layout name or one-based master:layout")
     ap.add_argument(
         "--template-text", type=Path, help="Exact replacements of static master/layout paragraphs"
@@ -408,7 +499,9 @@ def main():
         default=None,
         help="Named color palette (default by style or .typeset.yaml)",
     )
-    ap.add_argument("--no-config", action="store_true", help="Ignore project/user .typeset.yaml defaults")
+    ap.add_argument(
+        "--no-config", action="store_true", help="Ignore project/user .typeset.yaml defaults"
+    )
     ap.add_argument("--seconds", type=int)
     ap.add_argument("--sample", action="store_true", help="Compare only dense and data-heavy pages")
     ap.add_argument("--bibliography", type=Path, help="Local BibTeX for citation display only")
@@ -423,9 +516,34 @@ def main():
         ap.error("Choose one of --style, --template and --compare")
     if (args.layouts or args.layout or args.slots or args.template_text) and not args.template:
         ap.error("Layout arguments require --template")
-    entries = drafts(args.source, args.mode)
+    if args.image_variants and (args.compare or args.sample or args.slots):
+        ap.error("Image variants are a separate comparison without manual slots")
+    if args.example is not None and not args.template:
+        ap.error("--example requires --template")
+    # A manual placeholder map is one-to-one unless the caller requests a gallery.
+    entries = drafts(
+        args.source,
+        args.mode,
+        "single" if args.slots and args.image_group == "auto" else args.image_group,
+    )
     for entry in entries:
+        if entry.get("unresolved_images"):
+            print(f"Review {len(entry['unresolved_images'])} unavailable image(s) at {entry['source']}")
         entry.update(credit=args.credit or "", fit=args.image_fit)
+        if image_pages.images(entry):
+            lines = entry["body"]
+            credits = [
+                t for t in lines if re.match(r"^(?:来源|图源|资料来源|图片来源|Source)[：:　 ]", t, re.I)
+            ]
+            if (
+                credits
+                and not args.credit
+                and len(credits) == 1
+                and len(credits[0]) <= 64
+                and (not args.template or args.example or "gallery" in entry)
+            ):
+                entry["credit"] = credits[0]
+                entry["body"] = [line for line in lines if line != credits[0]]
     if args.focus:
         data = json.loads(args.focus.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
@@ -434,11 +552,32 @@ def main():
             if num not in set(map(str, range(1, len(entries) + 1))):
                 ap.error(f"Invalid focus page {num}")
             entry = entries[int(num) - 1]
-            if any(k in entry for k in ("chart", "figure", "table", "code")):
+            if any(k in entry for k in ("chart", "figure", "gallery", "table", "code")):
                 ap.error("Use a text-only page for --focus")
             entry["metrics"] = metrics
     if args.plan:
         configure(entries, json.loads(args.plan.read_text(encoding="utf-8-sig")))
+    for e in entries:
+        if "point" in e and e["fit"] != "cover":
+            ap.error("A focus point requires --image-fit cover")
+    if args.scenario:
+        if args.layouts or args.slots:
+            ap.error("Do not mix scenario ordering with slide-index overrides")
+        for i, e in enumerate(entries, 1):
+            e["original_page"] = i
+        if args.scenario == "briefing":
+            pos = next((i for i, e in enumerate(entries) if "highlight" in e or "metrics" in e), None)
+            if pos is None:
+                ap.error("Briefing requires an explicit highlight or focus")
+            start = int(entries[0].get("role") == "cover")
+            if pos > start:
+                entries.insert(start, entries.pop(pos))
+        else:
+            for e in entries:
+                if "gallery" in e:
+                    e.setdefault("visual", "compare")
+                elif "figure" in e:
+                    e.setdefault("visual", "left")
     if args.bibliography:
         from structured import bind_citations
 
@@ -463,7 +602,43 @@ def main():
         or (cfg.get("style") if cfg.get("style") in STYLES else None)
         or layouts_api.select_style(entries, args.source)
     )
-    if args.compare:
+    if args.image_variants:
+        from inspect_pptx import inspect
+
+        if not any(image_pages.images(e) for e in entries):
+            ap.error("No image pages to compare")
+        args.output.mkdir(parents=True)
+        variants = (
+            ("left", "right", "top") if any("figure" in e for e in entries) else ("compare", "top")
+        )
+        for variant in variants:
+            version = [dict(e) for e in entries]
+            for e in version:
+                if "gallery" in e:
+                    e["visual"] = "top" if variant == "top" else "compare"
+                if "figure" in e:
+                    e["visual"] = variant
+            out = args.output / (variant + ".pptx")
+            build(
+                version,
+                out,
+                source=args.source,
+                template=args.template,
+                layout=args.layout,
+                example=args.example,
+                layouts=json.loads(args.layouts.read_text(encoding="utf8")) if args.layouts else None,
+                template_text=json.loads(args.template_text.read_text(encoding="utf8"))
+                if args.template_text
+                else None,
+                style=eff_style,
+                palette=eff_palette,
+                seconds=args.seconds,
+            )
+            rep = inspect(out, args.output / variant, args.engine)
+            if rep["issues"]:
+                ap.error(str(rep["issues"]))
+            print(rep["sheet"])
+    elif args.compare:
         from inspect_pptx import inspect
 
         args.output.mkdir(parents=True)
@@ -483,6 +658,7 @@ def main():
             source=args.source,
             template=args.template,
             layout=args.layout,
+            example=args.example,
             template_text=json.loads(args.template_text.read_text(encoding="utf-8-sig"))
             if args.template_text
             else None,

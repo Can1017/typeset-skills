@@ -35,9 +35,52 @@ def configure(entries, plan):
         if num not in {str(n + 1) for n in range(len(entries))} or not isinstance(options, dict):
             raise ValueError(f"Invalid slide plan at {num!r}")
         item = entries[int(num) - 1]
-        if set(options) - {"chart", "section", "role", "notes", "credit", "seconds"}:
+        if set(options) - {
+            "chart",
+            "section",
+            "role",
+            "notes",
+            "credit",
+            "seconds",
+            "highlight",
+            "example",
+            "keep_shapes",
+            "visual",
+            "region",
+            "accent",
+            "ink",
+            "point",
+        }:
             raise ValueError("Unknown slide option")
         for key, value in options.items():
+            if key in {"highlight", "example", "keep_shapes", "region", "point"}:
+                if key == "keep_shapes" and (
+                    not isinstance(value, list)
+                    or any(type(v) != int or v < 1 for v in value)
+                    or len(set(value)) != len(value)
+                ):
+                    raise ValueError("Use a list of unique positive shape IDs")
+                if key == "point" and not ("figure" in item or "gallery" in item):
+                    raise ValueError("A focus point requires pictures")
+                if key == "example" and (type(value) != int or value < 1):
+                    raise ValueError("Use a 1-based example number")
+                if key == "highlight" and (
+                    not isinstance(value, list)
+                    or len(value) != 2
+                    or not all(isinstance(v, str) and v.strip() for v in value)
+                ):
+                    raise ValueError("Expected [value, label]")
+                if key in ("region", "point") and (
+                    not isinstance(value, list)
+                    or len(value) != (4 if key == "region" else 2)
+                    or not all(
+                        type(n) in (float, int) and isfinite(n) and n >= 0 and (key != "point" or n <= 1)
+                        for n in value
+                    )
+                ):
+                    raise ValueError("Invalid content region or focus point")
+                item[key] = value
+                continue
             if key == "seconds":
                 if type(value) != int or value < 1:
                     raise ValueError("Seconds must be positive integers")
@@ -46,6 +89,10 @@ def configure(entries, plan):
                 continue
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("Empty or invalid slide option")
+            if key in ("accent", "ink") and not re.fullmatch("[0-9a-fA-F]{6}", value):
+                raise ValueError("Use six digit hex colors")
+            if key == "visual" and value not in ["left", "right", "top", "compare", "auto"]:
+                raise ValueError("Unknown visual arrangement")
             if key == "chart":
                 chart_from_table(item, value)
             elif key == "notes":

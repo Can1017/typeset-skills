@@ -34,10 +34,30 @@ def word_issues(root, part):
                 yield f"{part}: out-of-order {el.tag[len(W) :]} children"
 
 
-def word_comment_issues(z, files):
+def word_reference_issues(z, files):
     if "word/document.xml" not in files:
         return
     doc = ET.fromstring(z.read("word/document.xml"))
+    if "word/styles.xml" in files:
+        styles = ET.fromstring(z.read("word/styles.xml"))
+        for sid, count in Counter(s.get(W + "styleId") for s in styles.findall(W + "style")).items():
+            if sid and count > 1:
+                yield f"word/styles.xml: duplicate style id {sid}"
+    for kind in ("footnote", "endnote"):
+        part = "word/" + kind + "s.xml"
+        valid = set()
+        seen = set()
+        if part in files:
+            for row in ET.fromstring(z.read(part)).findall(W + kind):
+                key = row.get(W + "id")
+                if key in seen:
+                    yield f"{part}: duplicate {kind} id {key}"
+                seen.add(key)
+                if key is not None and row.get(W + "type", "normal") == "normal":
+                    valid.add(key)
+        for ref in doc.iter(W + kind + "Reference"):
+            if ref.get(W + "id") not in valid:
+                yield f"word/document.xml: undefined {kind} id {ref.get(W + 'id')}"
     starts = [el.get(W + "id") for el in doc.iter(W + "commentRangeStart")]
     ends = [el.get(W + "id") for el in doc.iter(W + "commentRangeEnd")]
     refs = [el.get(W + "id") for el in doc.iter(W + "commentReference")]
@@ -119,7 +139,7 @@ def issues(z):
             yield from word_issues(root, name)
         elif name.startswith(("ppt/slides/", "ppt/slideLayouts/", "ppt/slideMasters/")):
             yield from ppt_slide_issues(root, name)
-    yield from word_comment_issues(z, files)
+    yield from word_reference_issues(z, files)
 
 
 def check(path):

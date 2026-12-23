@@ -37,6 +37,8 @@ def extract_template(
         names = z.namelist()
         wh, pages = index(z, allow_empty=True)
         info.update(size_inches=list(wh), slides=len(pages), order=pages, masters=catalog(z))
+        from example_slides import candidates
+        info["example_art"]=candidates(z,pages,wh)
         for master in info["masters"]:
             for item in (master,*master["layouts"]):
                 item["fixed_text"]=[dict(text=label,shape=name) for label,_,name in fixed_text(ET.fromstring(z.read(item["part"])))]

@@ -1869,7 +1869,14 @@ def build_docx(
     sec0.different_first_page_header_footer = True
 
     def cfg_style(name, size, line_mult=1.5, fixed_line=None, before=0, after=0, ch=CH_BODY, en="Times New Roman", bold=False, color=BLACK):
-        u = d.styles[name] if name in d.styles else d.styles.add_style(name, T.PARAGRAPH)
+        # Pandoc uses name "Caption", whereas python-docx looks up built-in "caption".
+        # Resolve the existing id before add_style can create a second definition.
+        u = d.styles[name] if name in d.styles else next(
+            (st for st in d.styles if st.style_id == name.replace(" ", "") and st.type == T.PARAGRAPH), None)
+        if u is None:
+            u = d.styles.add_style(name, T.PARAGRAPH)
+        if name == "Caption":
+            u.name = "caption"
         set_font(u, size, ch=ch, en=en, bold=bold, color=color)
         pf = u.paragraph_format
         pf.space_before = Pt(before)
@@ -2230,13 +2237,17 @@ def build_docx(
             p.alignment=None
             continue
         previous=p._p.getprevious()
-        if sn == "Image Caption" or (previous is not None and previous.find(".//" + qn("w:drawing")) is not None and re.match(r"^(?:图\s*\d+|Figure\s+\d+)", txt)):
+        translated_figure = (previous is not None and re.match(r"^Fig(?:ure)?[.]?\s*\d+\s",txt,re.I)
+            and previous.xpath('./w:pPr/w:pStyle[@w:val="ImageCaption"]'))
+        if sn == "Image Caption" or translated_figure or (previous is not None and previous.find(".//" + qn("w:drawing")) is not None and re.match(r"^(?:图\s*\d+|Figure\s+\d+)", txt)):
             p.style = "Image Caption"
             p.alignment = A.CENTER
             pf.first_line_indent = Pt(0)
             continue
         nxt = p._p.getnext()
-        if nxt is not None and nxt.tag.endswith("}tbl") and re.match(r"^(?:表\s*(?:[A-Z]\.)?\d+|Table\s+\d+)", txt):
+        bilingual_table = (nxt is not None and nxt.tag==qn("w:p") and nxt.getnext() is not None
+            and nxt.getnext().tag==qn("w:tbl") and re.match(r"^Table\s+\d+\s","".join(nxt.xpath(".//w:t/text()"))))
+        if nxt is not None and (nxt.tag.endswith("}tbl") or bilingual_table) and re.match(r"^(?:表\s*(?:[A-Z]\.)?\d+|Table\s+\d+)", txt):
             p.style = "Caption"
             p.alignment = A.CENTER
             pf.first_line_indent = Pt(0)
@@ -2343,6 +2354,9 @@ def build_docx(
     if details:
         from word_template import apply_details
         apply_details(d,details,opts["cover"])
+        if layout.get("_section_starts"):
+            from word_template import map_sections
+            map_sections(d, details, layout["_section_starts"])
     if check_text:
         check_tracked(d, tracked, callout_prefix)
     result = word_layout.inventory(d)
@@ -2393,20 +2407,53 @@ def main():
     verify.add_argument("--verify-docx", type=Path, help="仅核对现有 DOCX 与同参数原稿重建结果")
     ap.add_argument("--balance", action="store_true", help="对 PDF 试排并按检查结果选择分页")
     ap.add_argument("--crossrefs", action="store_true", help="解析公式、表格、图片标签和文内引用")
+    ap.add_argument("--section-start", action="append", help="Word 下一节首段完整文字，按顺序重复指定")
+    ap.add_argument("--inspect-template",action="store_true",help="不生成文档，只查看或保存识别结果")
     ap.add_argument("--deep-template", action="store_true", help="从 Word 范文提取封面、页眉页脚、表格和标题编号样式")
     ap.add_argument("--refresh-toc", action="store_true", help="用 LibreOffice 实际分页回填 Word 目录")
-    ap.add_argument("--pdf-engine", choices=("typst","libreoffice","word"),default="typst",help="默认 Typst，可用 LibreOffice 或 macOS Microsoft Word")
+    ap.add_argument(
+        "--pdf-engine",
+        choices=("typst", "libreoffice", "word"),
+        default="typst",
+        help="默认 Typst，可用 LibreOffice 或 macOS Microsoft Word",
+    )
     ap.add_argument("--no-config", action="store_true", help="忽略项目级 .typeset.yaml 与用户全局配置")
     args = ap.parse_args()
     from layout_template import library, reference, extract, save_layout
+
     if args.list_templates:
         print(library())
         for path in sorted(library().glob("*.json")):
-            print("@"+path.stem)
+            print("@" + path.stem)
         return
+    if args.inspect_template:
+        if not args.template or args.input or args.output or args.section_start:
+            ap.error("单独使用 --inspect-template --template 范文")
+        try:
+            profile = extract(
+                reference(args.template),
+                deep=args.deep_template,
+                quiet=True,
+                style_map=json.loads(args.style_map.read_text(encoding="utf-8-sig"))
+                if args.style_map
+                else None,
+            )
+            print(json.dumps(profile, ensure_ascii=False, indent=2))
+            if args.save_layout:
+                save_layout(args.save_layout, profile, quiet=True)
+        except (ValueError, OSError, KeyError, BadZipFile, ParseError) as exc:
+            ap.error(str(exc))
+        return
+    if args.section_start and (
+        not args.template
+        or not args.deep_template
+        or (args.format != "docx" and args.pdf_engine == "typst")
+    ):
+        ap.error("--section-start 需要 --deep-template 及 Word 输出或 Word 排版引擎")
     if not args.input:
         ap.error("请指定 Markdown 原稿")
-    if args.style_map and not args.template:ap.error("--style-map 需要 --template")
+    if args.style_map and not args.template:
+        ap.error("--style-map 需要 --template")
     if args.save_layout and not args.template:
         ap.error("保存版式需要 --template")
     if args.preview and (args.preview.suffix.lower()!=".png" or args.format=="docx"):
@@ -2466,6 +2513,10 @@ def main():
             if args.save_layout:
                 save_layout(args.save_layout, layout)
             layout["page"] = page
+            if args.section_start:
+                if len(layout.get("word",{}).get("sections",[]))!=len(args.section_start)+1:
+                    ap.error("分节标记数量须等于模板节数减一")
+                layout["_section_starts"]=args.section_start
         except (ValueError, OSError, BadZipFile, KeyError, ParseError) as e:
             ap.error(f"无法使用模板 {e}")
     citation_args = []
@@ -2500,6 +2551,9 @@ def main():
     if layout and layout.get("word"):
         meta, body = parse_frontmatter(raw)
         for key in ("header","cover","numbering"):
+            if key=="cover" and args.section_start:
+                # Manual section boundaries replace the automatically inferred title page.
+                continue
             if (getattr(args,key)=="auto" and key not in meta and layout["word"].get(key)
                 and not (key=="numbering" and re.search(r"^#{1,3}\s+\d",body,re.M))):
                 setattr(args,key,"on")

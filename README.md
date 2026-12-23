@@ -73,6 +73,12 @@ typeset-skills/
 
 ---
 
+## 有现成模板时
+
+- [Word 模板预检、双语摘要与多节布局](skills/doc-typeset/references/template_workflow.md#多节与双语) · [保留原表填写空白格](skills/doc-typeset/references/template_workflow.md#空白格)
+- [PowerPoint 示例页装饰、图组与关键数字](skills/ppt-typeset/references/workflows.md#图片和示例页)
+- [与个人开发者技能做同题实测](evals/README.md#开发者技能对照)
+
 ## 安装方式（支持按需单独下载）
 
 ### 方式一：使用 `skills` CLI 单独安装指定技能（推荐）

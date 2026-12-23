@@ -6,7 +6,7 @@ import re
 from io import BytesIO
 
 from lxml import etree as ET
-from PIL import Image
+from PIL import Image, ImageOps
 from structured import TOKEN, M, formula, from_markdown
 
 
@@ -16,8 +16,16 @@ def section(title, origin):
 
 def figure(item, blob, caption):
     with Image.open(BytesIO(blob)) as image:
+        if (
+            image.format in ("PNG", "JPEG")
+            and not getattr(image, "is_animated", False)
+            and image.getexif().get(274, 1) == 1
+        ):
+            image.load()
+            item["figures"].append((blob, caption))
+            return
         out = BytesIO()
-        image.convert("RGBA").save(out, format="PNG")
+        ImageOps.exif_transpose(image).convert("RGBA").save(out, format="PNG")
         item["figures"].append((out.getvalue(), caption))
 
 
@@ -61,6 +69,7 @@ def markdown(path):
                 figure(current, f.read_bytes(), alt or f.name)
             else:
                 current["refs"].append(target)
+                current.setdefault("unresolved_images", []).append(target)
         line = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", line)
         current["refs"].extend(re.findall(r"\]\(([^)]+)\)", line))
         line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
@@ -80,7 +89,11 @@ def read_chart(blob):
         raise ValueError("Only single-type category bar and line charts can be imported.")
     direction = bar.find("{*}barDir") if bar is not None else None
     kind = (
-        "line" if line else "bar" if direction is not None and direction.get("val") == "bar" else "column"
+        "line"
+        if line
+        else "bar"
+        if direction is not None and direction.get("val") == "bar"
+        else "column"
     )
     if any(el.get("val") not in ("standard", "clustered") for el in root.findall(".//{*}grouping")):
         raise ValueError("Review stacked chart manually before conversion.")
@@ -200,7 +213,9 @@ def groups(sentences, limit, count):
         yield part
 
 
-def drafts(path, mode="talk"):
+def drafts(path, mode="talk", image_group="auto"):
+    if image_group not in ("auto", "single", "pair", "triple"):
+        raise ValueError("Unknown image grouping")
     parse = {".md": markdown, ".markdown": markdown, ".pdf": pdf, ".docx": word}.get(path.suffix.lower())
     if not parse:
         raise ValueError("Expected .md, .docx or .pdf")
@@ -209,8 +224,18 @@ def drafts(path, mode="talk"):
     result = []
     for chunk in parse(path):
         body = chunk["body"]
-        sentences = [s.strip() for t in body for s in re.split(r"(?<=[。！？])|(?<=\. )", t) if s.strip()]
-        items = [("figure", f) for f in chunk["figures"]]
+        sentences = [
+            s.strip()
+            for t in body
+            for s in re.findall(r".+?(?:[。！？][”’」』】）]*|\. +|$)", t, re.S)
+            if s.strip()
+        ]
+        pics = chunk["figures"]
+        width = {"auto": 3 if len(pics) == 3 else 2, "single": 1, "pair": 2, "triple": 3}[image_group]
+        items = []
+        for start in range(0, len(pics), width):
+            group = pics[start : start + width]
+            items.append(("gallery", group) if len(group) > 1 else ("figure", group[0]))
         for table in chunk["tables"]:
             if not table:
                 continue
@@ -222,6 +247,8 @@ def drafts(path, mode="talk"):
             for n in range(0, len(lines), 12):
                 items.append(("code", "\n".join(lines[n : n + 12])))
         if not items and not sentences:
+            if chunk.get("unresolved_images"):
+                raise ValueError("No readable local image or text in " + chunk["source"])
             if path.suffix.lower() == ".pdf" or chunk.get("supplement"):
                 sentences = [chunk["title"]]
             else:
@@ -229,7 +256,11 @@ def drafts(path, mode="talk"):
         # Preserve all scope statements and equations. The model checks meaning and context.
         keep = set(range(3))
         for i, s in enumerate(sentences):
-            if LIMITS.search(s) or TOKEN.search(s) or re.match(r"^[表图]\s*\d+", s):
+            if (
+                LIMITS.search(s)
+                or TOKEN.search(s)
+                or re.match(r"^(?:[表图]\s*\d+|(?:图源|来源|资料来源|图片来源|source)[：:　 ])", s, re.I)
+            ):
                 keep.update([i - 1, i])
         chosen = [s for i, s in enumerate(sentences) if mode == "reading" or i in keep]
         omitted = [s for i, s in enumerate(sentences) if mode == "talk" and i not in keep]
@@ -273,8 +304,9 @@ def drafts(path, mode="talk"):
             entry = dict(
                 title=chunk["title"],
                 source=chunk["source"],
-                body=parts[min(i, len(parts) - 1)],
+                body=parts[i] if i < len(parts) else [],
                 refs=list(dict.fromkeys(chunk["refs"])),
+                unresolved_images=chunk.get("unresolved_images", []),
                 excerpt="\n".join(body),
                 mode=mode,
                 omitted=omitted,
@@ -283,8 +315,8 @@ def drafts(path, mode="talk"):
             )
             if count > 1:
                 entry["title"] += f" ({i + 1}/{count})"
-            if items:
-                kind, asset = items[min(i, len(items) - 1)]
+            if i < len(items):
+                kind, asset = items[i]
                 entry[kind] = asset
                 if kind == "table":
                     caption = next(

@@ -37,6 +37,7 @@ jobs:
           .venv/bin/python tests/test_tables.py
           .venv/bin/python tests/test_integrity.py
           .venv/bin/python tests/test_genres.py
+          .venv/bin/python tests/test_real_templates.py
 
   test-ppt-typeset:
     runs-on: ubuntu-latest
@@ -69,6 +70,8 @@ jobs:
         run: |
           uv run --python 3.12 evals/benchmark.py --out out/benchmark
           uv run --python 3.12 evals/test_blind.py
+          uv run --python 3.12 --script evals/compare_office.py --help
+          uv run --python 3.12 --with pymupdf --with python-pptx --with python-docx evals/test_compare_office.py
       - name: Save comparison report
         if: always()
         uses: actions/upload-artifact@v4

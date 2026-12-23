@@ -154,6 +154,7 @@ def from_markdown(path, section, figure):
                 figure(current, f.read_bytes(), visible(c[1]) or f.name)
             else:
                 current["refs"].append(dest)
+                current.setdefault("unresolved_images",[]).append(dest)
             return ""
         if k in ("Span", "Quoted"):
             return visible(c[1])

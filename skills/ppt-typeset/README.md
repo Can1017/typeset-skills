@@ -45,6 +45,18 @@ uv run scripts/build_slides.py report.docx --template school.pptx --layout 1:2 -
 
 命令按段落或页面抽取原句，生成供编辑的初稿。请核对 `.script.json` 中的摘录、页码、表格、讲稿、建议秒数与备选提问。PDF 中的图表以源页图保留，不推测原数据。脚本不会替你判断因果关系或资料可信度。
 
+## 用现成模板做图文对照
+
+例如「沿用第 5 页的校标和页饰。两张卫星图同尺度并排，保留机位和日期。生成两种图文顺序供选择」。先核对清单中的 `example_art`，再从用户许可的示例页复制装饰。
+
+```bash
+uv run scripts/extract_template.py school.pptx --out-dir out/inventory --sheet
+uv run scripts/build_slides.py lesson.md --template school.pptx --example 5 --image-variants -o out/choices-images
+uv run scripts/build_slides.py lesson.md --template school.pptx --example 5 --scenario lesson -o out/class.pptx
+```
+
+[图组、可编辑数字和示例页的参数](references/workflows.md#图片和示例页)
+
 ## 局部改稿并比较
 
 例如保留第 1、3 页，只修改第 2 页标题。先生成上面的三页示例，再运行以下命令。

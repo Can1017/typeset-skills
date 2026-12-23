@@ -23,7 +23,7 @@ from pptx.util import Inches
 
 ROOT = Path(__file__).resolve().parents[1]
 EX = ROOT / "skills/doc-typeset/examples"
-SUITE = 1
+SUITE = 2
 
 
 def measure(repo, folder, external):
@@ -163,6 +163,54 @@ def measure(repo, folder, external):
                 scores["slides/math"] = any(
                     b"<m:oMath" in z.read(n) for n in z.namelist() if n.startswith("ppt/slides/slide")
                 )
+    # Keep fixtures identical across versions, including checkers with no new CLI flags.
+    from PIL import Image
+
+    for color in ("blue", "green"):
+        Image.new("RGB", (240, 180), color).save(folder / (color + ".png"))
+    pair = put("pair.md", "# 影像判读\n比较同一地标。\n![早](blue.png)\n![晚](green.png)")
+    images = drafts(pair)
+    comparison = folder / "pair.pptx"
+    build(images, comparison, source=pair)
+    slides = Presentation(comparison).slides
+    scores["slides/image-pair"] = (
+        len(slides) == 1 and sum(bool(s._element.xpath(".//a:blip")) for s in slides[0].shapes) == 2
+    )
+    long = put("long.md", "# 观察\n![现场](blue.png)\n" + "仅适用于本次观察。" * 36)
+    parts = drafts(long, "reading")
+    scores["slides/no-implicit-repeat"] = len(parts) > 1 and sum("figure" in e for e in parts) == 1
+    report = Presentation()
+    for _ in range(3):
+        slide = report.slides.add_slide(report.slide_layouts[6])
+        pic = slide.shapes.add_picture(str(folder / "blue.png"), Inches(1), Inches(2), width=Inches(1))
+        pic._element.xpath(".//p:cNvPr")[0].set("descr", "图像证据")
+    repeated = folder / "repeated.pptx"
+    report.save(repeated)
+    problems = {i["code"] for i in audit_pptx(repeated, set(), require_notes=False)["issues"]}
+    for code in ("SMALL_FIGURE", "REPEATED_FIGURE"):
+        scores["slides/" + code] = code in problems
+    zero = Document()
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    sp = OxmlElement("w:spacing")
+    sp.set(qn("w:line"), "0")
+    sp.set(qn("w:lineRule"), "atLeast")
+    zero.add_paragraph(
+        "仅为测试提供一段正文，用于验证零行距不会阻碍下一次构建。"
+    )._p.get_or_add_pPr().append(sp)
+    zero.save(folder / "zero.docx")
+    scores["word/zero-spacing"] = not run(
+        "zero.log",
+        d / "scripts/build_doc.py",
+        EX / "lesson.md",
+        "--format",
+        "docx",
+        "--template",
+        folder / "zero.docx",
+        "-o",
+        folder / "zero-out.docx",
+    )
     return scores
 
 

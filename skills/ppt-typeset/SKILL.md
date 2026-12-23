@@ -29,6 +29,8 @@ description: >-
 | 比较风格 | `--compare` 输出学术、商务、技术三种预览（支持 `--palette crimson\|swiss_slate\|deep_navy\|forest_jade\|warm_paper\|charcoal_amber` 及 `.typeset.yaml` 预设）。可加 `--sample` 先看高密度页与数据页，再决定全稿样式 |
 | 矢量流程图转原生形状 | 用 `svg2pptx.py diagram.svg -o out/flow.pptx`（或 `svg2pptx.add_svg_diagram()`）把规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状 |
 | 严格套模板 | 用 `extract_template.py` 读母版、固定文字、主题、版式与占位符。按需用 `--slots` 绑定占位符，`--template-text` 明确替换母版旧文。用 `--template`，默认按内容挑选，`--layout 母版号:版式号` 指定默认版式，`--layouts` 按页覆盖。保留标识与指定页脚，复核模板中旧信息 |
+| 校标直接放在范例页 | 看 `example_art`，用 `--example N` 延用相应版式与重复边缘装饰。封面和独有图案用 `--plan` 明确选择 ID 和内容区域。逐页核对标题可见性与旧信息 |
+| 双图或三图判读 | 同一节图片默认一起排。检查图注、可比范围和 `unresolved_images`。需要试排时用 `--image-variants`，强调关键值用 `highlight`，只用已核实的数据 |
 | 只参考配色或图片 | `inspect_style.py` 和 `extract_template.py --sheet` 提取参考。按需调用图像处理函数，避免把原稿内容和旧备注带进新稿 |
 | 修改已手改的页面 | 始终以**磁盘上当前最新 `.pptx`** 为输入，绝不读取历史旧备份覆盖现行文件。优先用 `revise.py`（支持 `--edits` 改文字、`--images` 原位换图并自动光栅化 SVG/PDF、`--notes` 改备注）自动备份并保留所有字体、坐标与未改页字节；**严禁对用户已微调的页面调用 `clear_slide_shapes()` 清空重建**。确需整页重排前先读[排错手册](references/pptx_cn_pitfalls.md) |
 | 调序、删页、清理与合稿 | 用 `manage_slides.py`（`--order 1,3,3,2` / `--drop 5` / `--clean` 清理未用媒体与孤立部件 / `--merge part2.pptx` 合并两份演示文稿并完整保留各自母版、主题、媒体与备注） |
@@ -40,6 +42,10 @@ description: >-
 - 开场聚焦一至两个已核实的指标，交给 `--focus`。数字、量纲和对应标签由模型核对。用户要求按表制图时用 `--plan` 明确指定页码、图表类型、讲稿和时长。
 - 新稿使用母版下的封面、正文、图文、数据对照、步骤、关键指标和结论布局。默认不加通栏色条。图片可用来解释内容，优先完整显示原图。不要为了变换版式而裁掉证据。
 - 模板稿尊重模板原来的装饰、色板和声明。先查 `fixed_text`，按需替换旧项目名。检查真实投影下的字重、对比、留白和页间节奏。`render.json` 的 `design` 提供检查线索。
+
+短汇报可用 `--scenario briefing` 前移明确标出的重点页，保留显式封面。课堂用 `--scenario lesson` 维持问题、观察、答案的先后。页面计划按重排前编号。检查结果中的 `original_page` 和讲稿衔接。
+
+缺图时指出缺少的画面和用途。模型负责取舍、授权核实及是否调用外部工具。脚本只使用本地素材。不要把统计口径、关键数值或例外条件缩进来源行。复核 `SMALL_FIGURE`、`REPEATED_FIGURE` 和 `SOURCE_AT_EDGE`，按内容决定有意重复是否合理。
 
 ## 常用命令
 

@@ -121,10 +121,28 @@ def main():
     parser.add_argument("template", type=Path)
     parser.add_argument("--data", type=Path, help="单行字段 JSON，不提供则列出所需字段")
     parser.add_argument("-o", "--output", type=Path)
+    parser.add_argument("--body", type=Path, help="用 Markdown 片段替换主文档独立的 {{正文}} 段")
     parser.add_argument(
-        "--body", type=Path, help="用 Markdown 片段替换主文档独立的 {{正文}} 段"
+        "--scan-cells", action="store_true", help="列出空单元格的表号、行、网格列和左侧标签"
     )
+    parser.add_argument("--cells", type=Path, help="用坐标映射填空表，不带 -o 时仅预览")
     args = parser.parse_args()
+    if args.cells or args.scan_cells:
+        from form_cells import scan, populate
+
+        if args.data or args.body or (args.scan_cells and (args.cells or args.output)):
+            parser.error("坐标填表和模板占位符分别使用")
+        try:
+            if args.scan_cells:
+                print(json.dumps(scan(args.template), ensure_ascii=False, indent=2))
+            else:
+                mapping = json.loads(args.cells.read_text(encoding="utf-8-sig"))
+                changed = populate(args.template, mapping, args.output)
+                print("已填写" if args.output else "拟填写", *changed)
+                if args.output: print("请复核行高、分页和模板原有信息")
+        except (KeyError,TypeError,ValueError,OSError,BadZipFile,etree.XMLSyntaxError) as exc:
+            parser.error(str(exc))
+        return
     if bool(args.data or args.body) != bool(args.output):
         parser.error("填写时请指定 --data 或 --body 和 --output")
     try:
