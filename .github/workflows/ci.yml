@@ -94,7 +94,8 @@ jobs:
 
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # LibreOffice installation can exceed ten minutes on a cold GitHub runner.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
