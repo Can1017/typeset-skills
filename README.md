@@ -110,12 +110,16 @@ npx skills add Can1017/typeset-skills --skill ppt-typeset
 git clone https://github.com/Can1017/typeset-skills.git
 cd typeset-skills
 
-# 安装全部技能
+# macOS / Linux：安装全部或单个技能、后续升级、环境体检或卸载
 bash install.sh all
+bash install.sh doc-typeset        # 仅安装文档排版技能
+bash install.sh ppt-typeset        # 仅安装 PPT 制作技能
+bash install.sh --update           # 拉取最新更新并刷新软链
+bash install.sh --doctor           # 一键检查 uv / pandoc / 中文字体 / Office 环境
+bash install.sh --uninstall all    # 仅移除指向本仓库的软链
 
-# 或仅安装其中某一个
-bash install.sh doc-typeset
-bash install.sh ppt-typeset
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File .\install.ps1 all
 ```
 
 ### 方式三：Git Sparse Checkout 仅拉取单个技能目录
@@ -151,4 +155,7 @@ bash install.sh ppt-typeset
 
 - [Word 修订和读者审阅](skills/doc-typeset/references/revisions.md)
 - [PPT 公式、图表与多版式](skills/ppt-typeset/README.md)
-- [自动对照与匿名读者评测](evals/README.md)。在仓库根目录运行 `uv run evals/benchmark.py --out out/benchmark`，使用新输出目录。
+- [自动对照与匿名读者评测](evals/README.md)：
+  - 确定性回归（Suite 3，38 项）：`uv run evals/benchmark.py --out out/benchmark`
+  - 跨领域难例与模型无关 Rubric 评测包：`uv run evals/rubric_eval.py run-local --out out/local` 后运行 `uv run evals/rubric_eval.py prepare ...`
+- **开源协议**：[MIT License](LICENSE) · 变更记录见 [CHANGELOG.md](CHANGELOG.md) · 贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)

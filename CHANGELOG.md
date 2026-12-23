@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to `typeset-skills` are documented in this file.
+Versioning follows [Semantic Versioning](https://semver.org/).
+
+## [1.0.0-rc.1] - 2026-12-23
+
+### Added
+- **Cross-Object Data Change-Impact Engine (`ppt-typeset`)**: `data_impact.py` + `revise.py` automatically scan shapes, KPI cards, tables, and speaker notes after native chart/table edits for stale direct values, totals, complements, and derived percentages (`--strict-impact` optional gate); `check_pptx.py --delivery` flags `CHART_INDICATOR_MISMATCH`.
+- **Smart Template Auto-Adaptation & Auto-Fit (`ppt-typeset`)**: `--example auto` default conservatively preserves cover artwork and recurring edge branding (`--example none` opt-out); `ppt_theme.extract_template_brand_color()` extracts real brand accent colors from external templates; `slide_layouts.py` scores placeholder overlap/clearance and auto-fits long external titles; `--auto-fit` runs bounded layout reflow; `check_pptx.py --template` flags `MISSING_TEMPLATE_ART`.
+- **Hero Visual Hierarchy & 4 Native Editable Diagrams (`ppt-typeset`)**: `indicator_layout: "hero"` for commanding presentation headline figures with tall charts; `diagrams.py` provides native editable DrawingML `flow`, `timeline`, `layers`, and `compare` primitives.
+- **Bounded Template Pagination & Unit Break Protection (`doc-typeset`)**: `--balance [--target-pages N]` now supports `--template` mode while locking template fonts, font sizes, and margins; Typst `#show regex` + Word cross-run NBSP (`\u00A0`) prevent number+unit/date splits (`10 m`, `21.8 s`, `846 MB`, `12 日`).
+- **Rendered QA Upgrades (Both Skills)**: Catches standalone CJK closing punctuation (`？`), split number+unit lines (`SPLIT_NUMBER_UNIT`), rendered text-line collisions (`RENDERED_TEXT_OVERLAP`), and cross-slide left-margin jitter (`INCONSISTENT_MARGINS`).
+- **Standard Packaging & Evaluation**: MIT `LICENSE`, `pyproject.toml` (`ruff` + `pytest` gates), `shared/` single-source sync (`scripts/sync_shared.py`), self-contained `doctor.py` in each skill, `install.sh` (`--update` / `--uninstall` / `--doctor`), Windows `install.ps1`, standalone sandbox verification (`scripts/test_standalone.py`), Suite 3 benchmark (38 checks), and model-agnostic `evals/rubric_eval.py` + `evals/cases/`.
+
+### Changed
+- Refactored `skills/doc-typeset/scripts/build_doc.py` (2,831 lines -> 446 lines) into `doc_config.py`, `md_preprocess.py`, `typst_render.py`, `docx_render.py`, and `build_doc.py` with full import compatibility.
+- Refactored `skills/ppt-typeset/scripts/ppt_kit.py` into `ppt_theme.py`, `ppt_assets.py`, and `ppt_kit.py` with full re-exports.
+- Fixed all `B023` closure-capture, `PLW1510`, `F401`, and `F841` lint findings across the repository.

@@ -13,6 +13,8 @@
 安装 [uv](https://docs.astral.sh/uv/)，在本目录运行。脚本自动准备 Python 依赖。预览需要本机 PowerPoint（macOS）或 LibreOffice Impress，以及可用中文字体。新建与修订均使用新的文件名。
 
 ```bash
+# 环境自检（检查 uv、中文字体、PowerPoint / LibreOffice）
+uv run scripts/doctor.py
 uv run examples/demo_deck.py -o out/demo.pptx
 uv run scripts/check_pptx.py out/demo.pptx --delivery --report out/check.json
 uv run scripts/inspect_pptx.py out/demo.pptx --sheet --out-dir out/preview
@@ -106,10 +108,10 @@ uv run --with "python-pptx>=1.0.2" --with "python-docx>=1.2" --with pillow --wit
 
 ## 把讲义中的公式和引用带入汇报
 
-在完整仓库的 `skills/ppt-typeset` 目录运行。复杂 Markdown、公式和本地 BibTeX 需要 Pandoc，可用 `PANDOC_BIN` 指定。独立安装时可换用自己的原稿。
+复杂 Markdown、公式和本地 BibTeX 需要 Pandoc，可用 `PANDOC_BIN` 指定。将下方路径替换为你的本地稿件与 `.bib` 文献库：
 
 ```bash
-uv run scripts/build_slides.py ../doc-typeset/examples/research.md --bibliography ../doc-typeset/examples/sample.bib --mode talk -o out/research.pptx
+uv run scripts/build_slides.py /abs/path/to/paper.md --bibliography /abs/path/to/refs.bib --mode talk -o out/research.pptx
 uv run scripts/build_slides.py examples/brief.md --mode reading --compare --sample -o out/samples
 uv run scripts/inspect_style.py out/research.pptx --json out/structure.json
 uv run scripts/check_pptx.py out/research.pptx --delivery

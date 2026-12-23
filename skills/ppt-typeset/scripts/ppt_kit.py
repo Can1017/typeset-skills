@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Reusable editorial PPTX layout, typography, image-cleaning, and CJK matplotlib primitives.
+Reusable editorial PPTX layout, typography, table, chart, and safe-backup primitives.
 
 Key guarantees:
 - Sets BOTH a:latin and a:ea in OOXML so CJK fonts (e.g. Source Han Serif SC / Source Han Sans SC)
@@ -12,14 +12,12 @@ Key guarantees:
 
 from __future__ import annotations
 
-import glob
-import re
-import shutil
 from datetime import datetime
 from pathlib import Path
+import re
+import shutil
 from typing import Iterable, Optional, Sequence, Tuple
 
-from deck import atomic
 from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -28,141 +26,28 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
-# Curated editorial & academic palettes (zero generic purple-gradient AI slop)
-_BASE_NEUTRALS = {
-    "dark": RGBColor(0x1F, 0x29, 0x37),
-    "body": RGBColor(0x37, 0x41, 0x51),
-    "muted": RGBColor(0x6B, 0x72, 0x80),
-    "footer": RGBColor(0x8A, 0x94, 0xA6),
-    "slate": RGBColor(0x2C, 0x4A, 0x6E),
-    "slate_soft": RGBColor(0xEE, 0xF2, 0xF6),
-    "jade": RGBColor(0x1E, 0x6B, 0x52),
-    "jade_soft": RGBColor(0xEC, 0xF6, 0xF2),
-    "amber": RGBColor(0xB4, 0x69, 0x0E),
-    "rule": RGBColor(0xE5, 0xE7, 0xEB),
-    "faint_rule": RGBColor(0xED, 0xEF, 0xF2),
-    "white": RGBColor(0xFF, 0xFF, 0xFF),
-    "canvas": RGBColor(0xFF, 0xFF, 0xFF),
-}
-
-PALETTES = {
-    "crimson": {
-        **_BASE_NEUTRALS,
-        "primary": RGBColor(0x94, 0x07, 0x0A),  # PKU / Editorial Crimson
-        "primary_soft": RGBColor(0xFA, 0xF0, 0xF0),
-    },
-    "swiss_slate": {
-        **_BASE_NEUTRALS,
-        "primary": RGBColor(0x1E, 0x3A, 0x5F),  # Swiss Editorial Slate Blue
-        "primary_soft": RGBColor(0xEE, 0xF3, 0xF8),
-        "slate": RGBColor(0x47, 0x55, 0x69),
-        "slate_soft": RGBColor(0xF1, 0xF5, 0xF9),
-    },
-    "deep_navy": {
-        **_BASE_NEUTRALS,
-        "primary": RGBColor(0x0F, 0x29, 0x42),  # Executive Deep Navy
-        "primary_soft": RGBColor(0xEB, 0xF1, 0xF7),
-        "slate": RGBColor(0x0E, 0x74, 0x90),
-        "slate_soft": RGBColor(0xEC, 0xF7, 0xF9),
-    },
-    "forest_jade": {
-        **_BASE_NEUTRALS,
-        "primary": RGBColor(0x16, 0x5B, 0x45),  # Botanical Research Jade
-        "primary_soft": RGBColor(0xEC, 0xF6, 0xF2),
-        "slate": RGBColor(0x2C, 0x4A, 0x6E),
-        "slate_soft": RGBColor(0xEE, 0xF2, 0xF6),
-    },
-    "warm_paper": {
-        **_BASE_NEUTRALS,
-        "primary": RGBColor(0x7B, 0x32, 0x20),  # Humanities Terracotta
-        "primary_soft": RGBColor(0xFA, 0xF2, 0xEE),
-        "dark": RGBColor(0x29, 0x25, 0x24),
-        "body": RGBColor(0x44, 0x40, 0x3C),
-        "rule": RGBColor(0xE7, 0xE2, 0xDA),
-        "faint_rule": RGBColor(0xF0, 0xEC, 0xE4),
-        "canvas": RGBColor(0xFC, 0xFA, 0xF6),
-    },
-    "charcoal_amber": {
-        **_BASE_NEUTRALS,
-        "primary": RGBColor(0x18, 0x18, 0x1B),  # High-Contrast Editorial Charcoal
-        "primary_soft": RGBColor(0xF4, 0xF4, 0xF5),
-        "slate": RGBColor(0xB4, 0x53, 0x09),
-        "slate_soft": RGBColor(0xFE, 0xF3, 0xC7),
-    },
-}
-
-PALETTE_DEFAULT = PALETTES["crimson"]
-
-
-def get_palette(name: str = "crimson") -> dict:
-    """Return a named curated palette (crimson | swiss_slate | deep_navy | forest_jade | warm_paper | charcoal_amber)."""
-    key = (name or "crimson").strip().lower().replace("-", "_")
-    if key not in PALETTES:
-        raise ValueError(f"Unknown palette {name!r}. Choose from: {', '.join(PALETTES)}")
-    return dict(PALETTES[key])
-
-
-def load_typeset_config(start_dir: Optional[Path] = None, section: str = "ppt") -> dict[str, str]:
-    """Load optional ~/.config/typeset-skills/config.yaml and nearest project .typeset.yaml defaults."""
-
-    def _parse(text: str) -> dict[str, str]:
-        flat: dict[str, str] = {}
-        scoped: dict[str, str] = {}
-        cur_sec: Optional[str] = None
-        for raw in text.splitlines():
-            if not raw.strip() or raw.lstrip().startswith("#"):
-                continue
-            indent = len(raw) - len(raw.lstrip(" "))
-            line = raw.strip()
-            if indent == 0 and line.endswith(":") and ":" not in line[:-1]:
-                cur_sec = line[:-1].strip().lower()
-                continue
-            if ":" not in line:
-                continue
-            k, v = line.split(":", 1)
-            val = v.strip()
-            if val.startswith(('"', "'")):
-                end = val.rfind(val[0])
-                if end > 0:
-                    val = val[1:end]
-            else:
-                val = re.split(r"\s+#", val, maxsplit=1)[0].rstrip()
-            key = k.strip().lower().replace("-", "_")
-            if indent == 0:
-                cur_sec = None
-                flat[key] = val
-            elif cur_sec == section:
-                scoped[key] = val
-        return {**flat, **scoped}
-
-    cfg: dict[str, str] = {}
-    user_cfg = Path.home() / ".config" / "typeset-skills" / "config.yaml"
-    if user_cfg.is_file():
-        try:
-            cfg.update(_parse(user_cfg.read_text(encoding="utf-8-sig")))
-        except OSError:
-            pass
-    cur = (Path(start_dir) if start_dir else Path.cwd()).resolve()
-    for _ in range(5):
-        cand = cur / ".typeset.yaml"
-        if cand.is_file():
-            try:
-                cfg.update(_parse(cand.read_text(encoding="utf-8-sig")))
-            except OSError:
-                pass
-            break
-        if (cur / ".git").exists() or cur.parent == cur:
-            break
-        cur = cur.parent
-    return cfg
-
-DEFAULT_SERIF = "Source Han Serif SC"
-DEFAULT_SANS = "Source Han Sans SC"
-DEFAULT_NUM = "Arial"
+from deck import atomic
+from ppt_assets import (  # noqa: F401
+    clean_watermark_alpha,
+    composite_cover_scrim,
+    configure_matplotlib_cjk,
+    crop_white_bg,
+    ensure_raster_image,
+)
+from ppt_theme import (  # noqa: F401
+    DEFAULT_NUM,
+    DEFAULT_SANS,
+    DEFAULT_SERIF,
+    DRAWINGML_NS,
+    PALETTE_DEFAULT,
+    PALETTES,
+    extract_template_brand_color,
+    get_palette,
+    load_typeset_config,
+    set_theme_fonts,
+)
 
 SUB_SUP_RE = re.compile(r"(_\{[^}]+\}|\^\{[^}]+\})")
-DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
-
 
 def enable_cjk_line_break(paragraph) -> None:
     """Enable OOXML East Asian kinsoku line breaking so CJK punctuation does not start a line."""
@@ -178,92 +63,6 @@ def clear_shape_shadow(shape) -> None:
     for ref in sp.xpath("./p:style/a:effectRef"):
         ref.set("idx", "0")
 
-
-def set_theme_fonts(
-    prs: Presentation,
-    major_font: str = DEFAULT_SERIF,
-    minor_font: str = DEFAULT_SANS,
-) -> int:
-    """
-    Update ppt/theme/theme*.xml majorFont/minorFont (latin, ea, cs, Hans, Hant) so PowerPoint
-    does not fall back to Calibri/SimSun when users manually edit or insert textboxes.
-    Returns the number of theme parts updated.
-    """
-    from lxml import etree as LET
-
-    a_ns = f"{{{DRAWINGML_NS}}}"
-    updated = 0
-    for part in prs.part.package.iter_parts():
-        partname = str(part.partname)
-        if not (partname.startswith("/ppt/theme/") and partname.endswith(".xml")):
-            continue
-        root = LET.fromstring(part.blob, parser=LET.XMLParser(resolve_entities=False))
-        changed = False
-        for tag, face in (("majorFont", major_font), ("minorFont", minor_font)):
-            for grp in root.findall(f".//{a_ns}{tag}"):
-                for slot in ("latin", "ea", "cs"):
-                    el = grp.find(f"{a_ns}{slot}")
-                    if el is not None:
-                        el.set("typeface", face)
-                        changed = True
-                for script in ("Hans", "Hant"):
-                    el = grp.find(f"{a_ns}font[@script='{script}']")
-                    if el is not None:
-                        el.set("typeface", face)
-                        changed = True
-                    else:
-                        new_el = LET.SubElement(grp, f"{a_ns}font")
-                        new_el.set("script", script)
-                        new_el.set("typeface", face)
-                        changed = True
-        if changed:
-            part._blob = LET.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
-            updated += 1
-    return updated
-
-
-def ensure_raster_image(
-    src_path: Path,
-    out_dir: Optional[Path] = None,
-    dpi: int = 300,
-    page_index: int = 0,
-) -> Path:
-    """
-    Ensure an image asset is a PowerPoint-safe raster format (.png/.jpg/.jpeg/.gif/.bmp).
-    Automatically rasterizes .svg / .pdf via PyMuPDF (at `dpi`, preserving transparency)
-    and converts .webp / .tif / .tiff / .ico via Pillow.
-    """
-    src = Path(src_path)
-    if not src.exists():
-        raise FileNotFoundError(f"Image asset not found: {src}")
-    ext = src.suffix.lower()
-    if ext in (".png", ".jpg", ".jpeg", ".gif", ".bmp"):
-        return src
-    dest_dir = Path(out_dir) if out_dir else (src.parent / ".raster_cache")
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{src.stem}_{dpi}dpi.png"
-    if ext in (".svg", ".pdf"):
-        try:
-            import pymupdf
-        except ImportError as exc:
-            raise RuntimeError(
-                f"Rasterizing {ext} requires pymupdf (run with `uv run --with pymupdf ...`)."
-            ) from exc
-        with pymupdf.open(str(src)) as doc:
-            if not (0 <= page_index < len(doc)):
-                raise ValueError(f"Page {page_index} out of range for {src} ({len(doc)} pages)")
-            page = doc[page_index]
-            pix = page.get_pixmap(dpi=dpi, alpha=(ext == ".svg"))
-            with atomic(dest, ".png", src) as tmp:
-                pix.save(str(tmp))
-        return dest
-    if ext in (".webp", ".tif", ".tiff", ".ico"):
-        with Image.open(src) as im:
-            mode = "RGBA" if "A" in im.getbands() else "RGB"
-            with atomic(dest, ".png", src) as tmp:
-                im.convert(mode).save(tmp, format="PNG")
-        return dest
-    raise ValueError(f"Unsupported image asset format: {src.suffix}")
 
 
 def set_run_fonts(run, latin: str, ea: str, baseline: int = 0) -> None:
@@ -1077,138 +876,6 @@ def open_for_incremental_edit(
     bak = backup_pptx(src, backup_dir=backup_dir)
     return Presentation(str(src)), bak
 
-
-def composite_cover_scrim(
-    src_image: Path,
-    out_image: Path,
-    rgb_left: Tuple[int, int, int] = (102, 6, 10),
-    rgb_right: Tuple[int, int, int] = (126, 10, 14),
-    size: Tuple[int, int] = (1920, 1080),
-) -> Path:
-    """Crop/resize a template photo to 16:9 and overlay a smooth horizontal dark scrim for text contrast."""
-    src = Image.open(src_image).convert("RGBA")
-    tw, th = size
-    sw, sh = src.size
-    scale = max(tw / sw, th / sh)
-    nw, nh = int(sw * scale), int(sh * scale)
-    src = src.resize((nw, nh), Image.Resampling.LANCZOS)
-    left, top = (nw - tw) // 2, (nh - th) // 2
-    base = src.crop((left, top, left + tw, top + th))
-
-    overlay = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
-    px = overlay.load()
-    for x in range(tw):
-        t = x / max(1, tw - 1)
-        alpha = int(238 * (1 - 0.36 * (t**1.25)))
-        r = int(rgb_left[0] + (rgb_right[0] - rgb_left[0]) * t)
-        g = int(rgb_left[1] + (rgb_right[1] - rgb_left[1]) * t)
-        b = int(rgb_left[2] + (rgb_right[2] - rgb_left[2]) * t)
-        for y in range(th):
-            px[x, y] = (r, g, b, alpha)
-
-    out_image.parent.mkdir(parents=True, exist_ok=True)
-    with atomic(out_image, out_image.suffix, src_image) as tmp:
-        Image.alpha_composite(base, overlay).convert("RGB").save(tmp, quality=92)
-    return out_image
-
-
-def clean_watermark_alpha(src_image: Path, out_image: Path, tint_rgb=(255, 255, 255)) -> Path:
-    """Strip uniform translucent background haze and top seam edge from watermark PNGs."""
-    im = Image.open(src_image).convert("RGBA")
-    arr = im.load()
-    w, h = im.size
-    bg_a = arr[0, 0][3]
-    for y in range(h):
-        fade = min(1.0, y / max(1, h * 0.15))
-        for x in range(w):
-            _, _, _, a = arr[x, y]
-            eff_a = max(0, a - bg_a - 6)
-            eff_a = int(min(255, eff_a * 0.95) * fade)
-            arr[x, y] = (tint_rgb[0], tint_rgb[1], tint_rgb[2], eff_a)
-    out_image.parent.mkdir(parents=True, exist_ok=True)
-    with atomic(out_image, out_image.suffix, src_image) as tmp:
-        im.save(tmp)
-    return out_image
-
-
-def crop_white_bg(
-    src_image: Path, out_image: Path, threshold: int = 240, alpha_scale: float = 0.85, pad: int = 8
-) -> Path:
-    """Convert near-white background to transparent and tight-crop around non-white artwork."""
-    im = Image.open(src_image).convert("RGBA")
-    datas = im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()
-    new_data = []
-    min_x, min_y, max_x, max_y = im.width, im.height, 0, 0
-    for idx, (r, g, b, a) in enumerate(datas):
-        if r > threshold and g > threshold and b > threshold:
-            new_data.append((255, 255, 255, 0))
-        else:
-            new_data.append((r, g, b, int(a * alpha_scale)))
-            x = idx % im.width
-            y = idx // im.width
-            if x < min_x:
-                min_x = x
-            if x > max_x:
-                max_x = x
-            if y < min_y:
-                min_y = y
-            if y > max_y:
-                max_y = y
-    im.putdata(new_data)
-    if max_x >= min_x and max_y >= min_y:
-        box = (
-            max(0, min_x - pad),
-            max(0, min_y - pad),
-            min(im.width, max_x + pad),
-            min(im.height, max_y + pad),
-        )
-        im = im.crop(box)
-    out_image.parent.mkdir(parents=True, exist_ok=True)
-    with atomic(out_image, out_image.suffix, src_image) as tmp:
-        im.save(tmp)
-    return out_image
-
-
-def configure_matplotlib_cjk(sans_font: str = DEFAULT_SANS, serif_font: str = DEFAULT_SERIF):
-    """Register installed Source Han / Noto CJK fonts and configure STIX mathtext."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.font_manager as fm
-    import matplotlib.pyplot as plt
-
-    for pattern in (
-        "/Library/Fonts/SourceHan*.otf",
-        "/Library/Fonts/SourceHan*.ttf",
-        str(Path.home() / "Library/Fonts/SourceHan*.otf"),
-        "/usr/share/fonts/**/NotoSansCJK*.ttc",
-        "/usr/share/fonts/**/NotoSerifCJK*.ttc",
-    ):
-        for fp in glob.glob(pattern, recursive=True):
-            try:
-                fm.fontManager.addfont(fp)
-            except Exception:
-                pass
-
-    plt.rcParams.update(
-        {
-            "font.sans-serif": [
-                sans_font,
-                "Noto Sans CJK SC",
-                "Hiragino Sans GB",
-                "Heiti SC",
-                "DejaVu Sans",
-            ],
-            "font.serif": [serif_font, "Noto Serif CJK SC", "Songti SC", "Georgia", "DejaVu Serif"],
-            "axes.unicode_minus": False,
-            "mathtext.fontset": "stix",
-            "figure.facecolor": "white",
-            "axes.facecolor": "white",
-            "savefig.facecolor": "white",
-            "savefig.dpi": 300,
-        }
-    )
-    return plt, fm
 
 
 def add_flow_diagram(slide, x: float, y: float, w: float, h: float, nodes: Sequence[dict], *, palette: Optional[dict] = None) -> None:

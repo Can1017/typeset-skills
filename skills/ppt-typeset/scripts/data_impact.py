@@ -145,14 +145,14 @@ def scan_change_impact(
             if old_sum is not None and old_sum > old_val > 0:
                 totals.add(old_sum)
 
-            def add_hit(blk: dict, kind: str, found: str, reason: str):
-                key = (slide_num, blk["location"], kind, found)
+            def add_hit(blk: dict, kind: str, found: str, reason: str, s_num: int = slide_num):
+                key = (s_num, blk["location"], kind, found)
                 if key in seen_keys:
                     return
                 seen_keys.add(key)
                 findings.append(
                     {
-                        "slide": slide_num,
+                        "slide": s_num,
                         "location": blk["location"],
                         "shape_id": blk["shape_id"],
                         "kind": kind,

@@ -1,0 +1,24 @@
+[project]
+name = "typeset-skills"
+version = "1.0.0-rc.1"
+description = "Chinese & bilingual AI Agent skills for print-grade PDF, editable Word (.docx), and native editable PowerPoint (.pptx)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E9", "F", "B023", "PLW1510"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"skills/doc-typeset/scripts/build_doc.py" = ["F401"]
+"skills/doc-typeset/scripts/doc_config.py" = ["F401"]
+"skills/ppt-typeset/scripts/ppt_kit.py" = ["F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["skills/ppt-typeset/tests", "evals"]
+addopts = "-q"

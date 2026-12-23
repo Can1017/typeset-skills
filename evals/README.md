@@ -61,6 +61,21 @@ uv run evals/blind.py runs/local runs/community runs/anthropic --out out/attempt
 
 两个检出目录参数可省略。提供时会验证指定的 Git 提交、已跟踪文件状态并记录关键文件摘要，整个测量过程不执行第三方代码。结果包含材料摘要、文档节数、公式和表格数、各页原生图表、位图框面积占比、讲稿存在性和建议秒数。表格不统计嵌套对象，图片统计包含页内校标，不能直接当作证据图数量。使用已导出的可见页演示稿。报告无法证明每条流程实际使用了相同输入，须配合制作记录、计时和读者评价。只将脱敏后的通用夹具放入 CI。
 
+## 跨领域难例与模型无关 Rubric 评测（借鉴 PPTEval / WritingBench）
+
+`evals/cases/` 内置 6 组跨领域脱敏难例（3 组 PPT + 3 组中英双语文档），配套 `evals/rubric_eval.py` 提供完全**模型无关**的三步盲评闭环（不绑定任何特定 API Key）：
+
+```bash
+# 1. 用当前本地 skill 一键生成全部 6 组难例成品（含 PowerPoint / LibreOffice 实渲）
+uv run evals/rubric_eval.py run-local --out out/ours
+
+# 2. 将多个参评目录打包为匿名盲评包（自动提取客观硬指标、渲染 PNG、生成 JUDGE_PROMPT.md 与交互式 compare.html）
+uv run evals/rubric_eval.py prepare --candidate ours=out/ours --candidate baseline=out/baseline --out out/bundle
+
+# 3. 任意 VLM/LLM 或真人审阅者填写 out/bundle/blind/scores_template.json 后，自动解盲并汇总对比表
+uv run evals/rubric_eval.py score --bundle out/bundle --scores out/judge1.json --out out/scorecard.md
+```
+
 ## 风格沟通回归
 
 在新的交互会话中分别启用两个技能。每项从第一条请求开始，记录助手第一轮是否询问风格、是否重复追问、生成几版，以及用户偏好是否进入成品。提供必要的材料，避免把缺文件当成风格问题。命令行构建只能验证默认输出，不能替代这些对话测试。

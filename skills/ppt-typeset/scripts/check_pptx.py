@@ -162,8 +162,8 @@ def audit_pptx(
         for page in pages:
             idx, sf = page["slide"], page["part"]
 
-            def issue(code, message, severity="warning"):
-                issues.append(dict(slide=idx, code=code, message=message, severity=severity))
+            def issue(code, message, severity="warning", slide_idx=idx):
+                issues.append(dict(slide=slide_idx, code=code, message=message, severity=severity))
 
             items = style["slides"][str(idx)]
             layout_checks(items, wh, issue)

@@ -100,7 +100,9 @@ def test_refuse_alias(original, tmp_path, kind):
     data = original.read_bytes()
     for name, flag in [("check_pptx.py", "--report"), ("inspect_style.py", "--json")]:
         result = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / name), original, flag, dest], capture_output=True
+            [sys.executable, str(ROOT / "scripts" / name), original, flag, dest],
+            check=False,
+            capture_output=True,
         )
         assert result.returncode != 0 and original.read_bytes() == data
 
@@ -335,8 +337,8 @@ def test_native_template_and_table_continuation(original, tmp_path):
 
 def test_delivery_mode(original):
     command = [sys.executable, str(ROOT / "scripts/check_pptx.py"), original]
-    assert subprocess.run(command + ["--strict"]).returncode == 0
-    assert subprocess.run(command + ["--delivery"]).returncode == 2
+    assert subprocess.run(command + ["--strict"], check=False).returncode == 0
+    assert subprocess.run(command + ["--delivery"], check=False).returncode == 2
 
 
 def test_no_window_targeting():

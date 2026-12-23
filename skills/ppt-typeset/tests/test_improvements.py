@@ -7,12 +7,10 @@ import pymupdf
 import pytest
 from PIL import Image
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE
-from pptx.util import Inches, Pt
+from pptx.util import Inches
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import ppt_kit as kit
 from build_slides import build
 from check_pptx import audit_pptx
 from inspect_pptx import render_pdf_previews

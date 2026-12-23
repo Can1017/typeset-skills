@@ -614,9 +614,9 @@ def revise(
                         inspect_slides(path, ",".join(map(str, changed))).get("slides", {}).items()
                     ):
 
-                        def flag(code, message, severity="warning"):
+                        def flag(code, message, severity="warning", slide_key=snum):
                             if code in ("CHART_TABLE_MISMATCH", "CHART_WORKBOOK"):
-                                findings.add((snum, code, message))
+                                findings.add((slide_key, code, message))
 
                         check_tables(shapes, flag)
                     return findings

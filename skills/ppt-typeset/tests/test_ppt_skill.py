@@ -305,7 +305,6 @@ def test_theme_fonts_raster_font_audit_and_manage_slides():
 
 def test_palettes_typeset_config_and_svg2pptx():
     import office_check
-    import svg2pptx
 
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)

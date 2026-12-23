@@ -150,8 +150,8 @@ def wrap_prose(text, width, size):
     while extent(text) > limit:
         protected = [(m.start(), m.end()) for m in _UNIT_TOKEN_RE.finditer(text)]
 
-        def inside_protected(pos):
-            return any(a < pos < b for a, b in protected)
+        def inside_protected(pos, spans=protected):
+            return any(a < pos < b for a, b in spans)
 
         cuts = [
             m.end()
@@ -189,23 +189,7 @@ def wrap_prose(text, width, size):
 
 
 def _template_accent(template_path: Path) -> str | None:
-    """Extract a saturated primary accent1 hex color from an external template's theme XML."""
-    import xml.etree.ElementTree as ET
-
-    with ZipFile(template_path) as z:
-        theme_parts = sorted(n for n in z.namelist() if n.startswith("ppt/theme/theme") and n.endswith(".xml"))
-        for part in theme_parts:
-            root = ET.fromstring(z.read(part))
-            for tag in ("accent1", "dk2"):
-                node = root.find(f".//{{http://schemas.openxmlformats.org/drawingml/2006/main}}{tag}")
-                if node is None:
-                    continue
-                srgb = node.find("{http://schemas.openxmlformats.org/drawingml/2006/main}srgbClr")
-                if srgb is not None:
-                    val = (srgb.get("val") or "").upper()
-                    if re.fullmatch(r"[0-9A-F]{6}", val) and val not in ("000000", "FFFFFF"):
-                        return val
-    return None
+    return kit.extract_template_brand_color(template_path)
 
 
 def evidence(slide, item, rect, palette=None):
@@ -668,11 +652,11 @@ def build(
         notes = speech(item, duration)
         kit.add_notes(slide, notes)
 
-        def clean(value):
+        def clean(value, eqs=equations):
             if isinstance(value, str):
-                return readable(value, equations)
+                return readable(value, eqs)
             if isinstance(value, list):
-                return [clean(t) for t in value]
+                return [clean(t, eqs) for t in value]
             return value
 
         plan.append(

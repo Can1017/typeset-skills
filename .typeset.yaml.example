@@ -1,0 +1,13 @@
+# Optional project-level defaults for typeset-skills
+# Copy to `.typeset.yaml` in your project root, or `~/.config/typeset-skills/config.yaml` globally.
+
+doc:
+  preset: notes          # auto | academic | tech | notes | exam | memo | brief | decision
+  font_pack: editorial   # auto | classic | editorial | modern | book | wenkai
+  callout_style: surface # auto | plain | lead | surface | hanging | rule | frame | leftbar
+  toc: true
+
+ppt:
+  style: academic        # academic | business | technical
+  palette: crimson       # crimson | swiss_slate | deep_navy | forest_jade | warm_paper | charcoal_amber
+  tone: auto             # auto | plain | vivid

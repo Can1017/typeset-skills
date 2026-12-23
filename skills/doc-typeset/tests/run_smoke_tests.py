@@ -219,6 +219,7 @@ def main():
             }), encoding="utf-8")
             p_rev = subprocess.run(
                 [sys.executable, str(review_script), str(d_md), "--brief", str(b_json), "--strict"],
+                check=False,
                 cwd=str(ROOT), capture_output=True, text=True,
             )
             assert p_rev.returncode != 0, f"Numeric mismatch case {idx} should fail strict review"
@@ -233,6 +234,7 @@ def main():
         doc_w.save(lost_docx)
         p_lost = subprocess.run(
             [sys.executable, str(BUILD), str(lesson_md), "--callout-style", "surface", "--verify-docx", str(lost_docx)],
+            check=False,
             cwd=str(ROOT), capture_output=True, text=True,
         )
         assert p_lost.returncode != 0, "Deleted Word code line breaks must fail --verify-docx"
@@ -244,11 +246,13 @@ def main():
             pdf_doc.save(covered_pdf)
         p_cov_v = subprocess.run(
             [sys.executable, str(BUILD), str(lesson_md), "--callout-style", "surface", "--verify-pdf", str(covered_pdf)],
+            check=False,
             cwd=str(ROOT), capture_output=True, text=True,
         )
         assert p_cov_v.returncode != 0, "White-occluded PDF must fail --verify-pdf"
         p_cov_a = subprocess.run(
             [sys.executable, str(INSPECT), str(covered_pdf), "--strict", "--backend", "python", "--out-dir", str(tmp_dir / "cov_png")],
+            check=False,
             cwd=str(ROOT), capture_output=True, text=True,
         )
         assert p_cov_a.returncode != 0, "White-occluded PDF must fail inspect_pdf.py --strict"

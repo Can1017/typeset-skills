@@ -6,24 +6,31 @@ SKILLS_ROOT="${REPO_DIR}/skills"
 AVAILABLE_SKILLS=("doc-typeset" "ppt-typeset")
 
 FORCE=0
+ACTION="install"
 SELECTED=()
 
 usage() {
   cat <<EOF
-Usage: bash install.sh [--force] [all | doc-typeset | ppt-typeset ...]
+Usage: bash install.sh [OPTIONS] [all | doc-typeset | ppt-typeset ...]
 
-Install one or more skills from typeset-skills into detected AI agent harnesses
-(Antigravity, Codex, Claude Code, Cursor, Generic .agents).
+Install, update, uninstall, or diagnose skills from typeset-skills across detected
+AI agent harnesses (Antigravity, Codex, Claude Code, Cursor, Generic .agents).
 
 Options:
-  --force    Replace existing symlinks pointing elsewhere (never overwrites real directories).
-  -h, --help Show this help message.
+  --force      Replace existing symlinks pointing elsewhere (never overwrites real directories).
+  --update     Pull latest changes via git (fast-forward only) and re-verify symlinks.
+  --uninstall  Remove symlinks pointing into this repository for the selected skills.
+  --doctor     Run environment diagnostics (uv, pandoc, CJK fonts, Office/LibreOffice).
+  -h, --help   Show this help message.
 EOF
 }
 
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
+    --update) ACTION="update" ;;
+    --uninstall) ACTION="uninstall" ;;
+    --doctor) ACTION="doctor" ;;
     -h|--help) usage; exit 0 ;;
     all) SELECTED=("${AVAILABLE_SKILLS[@]}") ;;
     doc-typeset|ppt-typeset) SELECTED+=("$arg") ;;
@@ -39,6 +46,21 @@ if [ "${#SELECTED[@]}" -eq 0 ]; then
   SELECTED=("${AVAILABLE_SKILLS[@]}")
 fi
 
+if [ "$ACTION" = "doctor" ]; then
+  skill_arg="all"
+  if [ "${#SELECTED[@]}" -eq 1 ]; then
+    skill_arg="${SELECTED[0]}"
+  fi
+  python3 "${REPO_DIR}/shared/doctor.py" --skill "${skill_arg}"
+  exit $?
+fi
+
+if [ "$ACTION" = "update" ]; then
+  echo "Updating typeset-skills repository at ${REPO_DIR}..."
+  git -C "${REPO_DIR}" pull --ff-only
+  echo ""
+fi
+
 skipped=0
 
 link_skill_into() {
@@ -47,6 +69,16 @@ link_skill_into() {
   local target_parent="$3"
   local label="$4"
   local target="${target_parent}/${skill_name}"
+
+  if [ "$ACTION" = "uninstall" ]; then
+    if [ -L "${target}" ] && [[ -d "$target" && "$target" -ef "$src_dir" ]]; then
+      rm "${target}"
+      echo "  [REMOVED] ${label}: ${target}"
+    elif [ -L "${target}" ]; then
+      echo "  [KEEP]    ${label}: symlink points elsewhere (${target})"
+    fi
+    return
+  fi
 
   if [[ -d "$target" && "$target" -ef "$src_dir" ]]; then
     echo "  [OK]     ${label}: ${target} -> ${src_dir}"
@@ -73,19 +105,18 @@ link_skill_into() {
   echo "  [LINKED] ${label}: ${target} -> ${src_dir}"
 }
 
-need_doc=0
-need_ppt=0
-
 for skill in "${SELECTED[@]}"; do
   src="${SKILLS_ROOT}/${skill}"
   if [ ! -f "${src}/SKILL.md" ]; then
     echo "Error: skill '${skill}' not found at ${src}" >&2
     exit 1
   fi
-  [ "$skill" = "doc-typeset" ] && need_doc=1
-  [ "$skill" = "ppt-typeset" ] && need_ppt=1
 
-  echo "Installing skill '${skill}' from: ${src}"
+  if [ "$ACTION" = "uninstall" ]; then
+    echo "Uninstalling skill '${skill}'..."
+  else
+    echo "Installing skill '${skill}' from: ${src}"
+  fi
   link_skill_into "${skill}" "${src}" "${HOME}/.gemini/config/skills" "Antigravity"
 
   for pair in \
@@ -102,29 +133,12 @@ for skill in "${SELECTED[@]}"; do
   echo ""
 done
 
-echo "Dependency check:"
-if command -v uv >/dev/null 2>&1 || [ -x "${HOME}/.local/bin/uv" ]; then
-  echo "  [OK]   uv found"
-else
-  echo "  [WARN] uv not found — install from https://docs.astral.sh/uv/"
-fi
-
-if [ "$need_doc" -eq 1 ]; then
-  if command -v pandoc >/dev/null 2>&1 || [ -x "${HOME}/.local/bin/pandoc" ]; then
-    echo "  [OK]   pandoc found (for doc-typeset)"
-  else
-    echo "  [WARN] pandoc not found (needed by doc-typeset) — install via 'brew install pandoc'"
+if [ "$ACTION" != "uninstall" ] && [ -f "${REPO_DIR}/shared/doctor.py" ]; then
+  skill_arg="all"
+  if [ "${#SELECTED[@]}" -eq 1 ]; then
+    skill_arg="${SELECTED[0]}"
   fi
-fi
-
-if [ "$need_ppt" -eq 1 ]; then
-  if [ -d "/Applications/Microsoft PowerPoint.app" ]; then
-    echo "  [OK]   Microsoft PowerPoint.app found (for ppt-typeset visual inspection)"
-  elif command -v soffice >/dev/null 2>&1 || command -v libreoffice >/dev/null 2>&1; then
-    echo "  [OK]   LibreOffice found (for ppt-typeset visual inspection)"
-  else
-    echo "  [WARN] Neither Microsoft PowerPoint nor LibreOffice found (optional, needed for inspect_pptx.py)"
-  fi
+  python3 "${REPO_DIR}/shared/doctor.py" --skill "${skill_arg}" || true
 fi
 
 if [ "$skipped" -ne 0 ]; then
@@ -134,4 +148,4 @@ if [ "$skipped" -ne 0 ]; then
 fi
 
 echo ""
-echo "Done! Start a new session in your harness to use: ${SELECTED[*]}"
+echo "Done (${ACTION}): ${SELECTED[*]}. Start a new session in your harness to reload."

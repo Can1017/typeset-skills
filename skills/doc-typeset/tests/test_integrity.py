@@ -77,7 +77,7 @@ def run(root):
     rejects(lambda: revise(src, src, [dict(old="完成", new="改")], "审阅"))
     rejects(lambda: revise(src, out, [dict(old="完成", new="改")], "审阅"))
     for old in ("不存在", "。", "完成\n"):
-        rejects(lambda: revise(src, root / "bad.docx", [dict(old=old, new="改")], "审阅"))
+        rejects(lambda target=old: revise(src, root / "bad.docx", [dict(old=target, new="改")], "审阅"))
     assert not (root / "bad.docx").exists() and src.read_bytes() == original
     d = Document()
     t = d.add_table(2, 2)

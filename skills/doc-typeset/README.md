@@ -19,15 +19,17 @@
 依赖 [uv](https://docs.astral.sh/uv/) 与 [Pandoc](https://pandoc.org/installing.html)（Linux 建议预装 `fonts-noto-cjk` 与 `fonts-stix`；系统或用户字体目录中的霞鹜文楷会自动识别）。
 
 ```bash
-# 1. 克隆仓库并试跑内置示例（同时输出 PDF 与 DOCX）
-git clone https://github.com/Can1017/typeset-skills.git
-cd typeset-skills/skills/doc-typeset
-uv run scripts/build_doc.py examples/lesson.md -o out/lesson
+# 1. 使用 skills CLI 单独拉取安装（推荐，无需克隆整个仓库）
+npx skills add Can1017/typeset-skills --skill doc-typeset
 
-# 2. 单独安装本技能为 AI Agent Skill（重启会话后调用 /doc-typeset）
-bash ../../install.sh doc-typeset
-# 或使用 skills CLI 单独拉取：
-# npx skills add Can1017/typeset-skills --skill doc-typeset
+# 2. 或克隆完整仓库并安装
+git clone https://github.com/Can1017/typeset-skills.git
+cd typeset-skills
+bash install.sh doc-typeset
+
+# 3. 环境自检并试跑内置示例（在 doc-typeset 目录内运行）
+uv run scripts/doctor.py
+uv run scripts/build_doc.py examples/lesson.md -o out/lesson
 ```
 
 > 只需单格式时追加 `--format pdf` 或 `--format docx`；仅做单页试看时改用 `--preview out/page.png`。

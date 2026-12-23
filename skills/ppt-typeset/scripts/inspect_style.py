@@ -82,11 +82,11 @@ def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
                     continue
                 props = [v for v in (r.find("a:rPr", NS), default) if v is not None]
 
-                def attr(k):
-                    return next((v.get(k) for v in props if v.get(k) is not None), None)
+                def attr(k, p=props):
+                    return next((v.get(k) for v in p if v.get(k) is not None), None)
 
-                def field(k, a="typeface"):
-                    return next((x.get(a) for v in props for x in v.findall(k, NS)), None)
+                def field(k, a="typeface", p=props):
+                    return next((x.get(a) for v in p for x in v.findall(k, NS)), None)
 
                 runs.append(
                     dict(

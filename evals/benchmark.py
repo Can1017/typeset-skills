@@ -47,7 +47,7 @@ def measure(repo, folder, external):
 
     def run(log, *args):
         result = subprocess.run(
-            [sys.executable, *args], capture_output=True, text=True, timeout=90, cwd=folder
+            [sys.executable, *args], check=False, capture_output=True, text=True, timeout=90, cwd=folder
         )
         put(log, result.stdout + result.stderr)
         return result.returncode
@@ -408,7 +408,7 @@ def main():
     if args.external:
         report["external_commit"] = (
             subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=args.external, capture_output=True, text=True
+                ["git", "rev-parse", "HEAD"], check=False, cwd=args.external, capture_output=True, text=True
             ).stdout.strip()
             or "unversioned"
         )
@@ -422,10 +422,10 @@ def main():
         subprocess.run(cmd, check=True)
         scores = json.loads((path / "scores.json").read_text())
         version = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=root
+            ["git", "rev-parse", "HEAD"], check=False, capture_output=True, text=True, cwd=root
         ).stdout.strip()
         dirty = subprocess.run(
-            ["git", "status", "--porcelain"], capture_output=True, text=True, cwd=root
+            ["git", "status", "--porcelain"], check=False, capture_output=True, text=True, cwd=root
         ).stdout
         report[name] = {
             "commit": version or "snapshot",

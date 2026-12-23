@@ -114,7 +114,7 @@ def compose(prs, s, item, role, accent, wrap_prose):
                 continue
             if any(v is None for v in (sh.left, sh.top, sh.width, sh.height)):
                 continue
-            ax, ay = sh.left / 914400, sh.top / 914400
+            ax = sh.left / 914400
             aw, ah = sh.width / 914400, sh.height / 914400
             if ax < 0.25 and aw < W * 0.22 and ah > H * 0.45:
                 safe_x = ax + aw + 0.36

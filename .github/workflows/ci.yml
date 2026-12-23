@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  quality-and-standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-liberation
+      - uses: astral-sh/setup-uv@v5
+      - name: Lint, shared-file parity, and isolated single-skill tests
+        run: |
+          uvx ruff check skills/ evals/ shared/ scripts/
+          python3 scripts/sync_shared.py --check
+          uv run --python 3.12 --with pypandoc-binary --with typst --with "python-docx>=1.2" --with "python-pptx>=1.0.2" --with pymupdf --with pillow --with lxml --with defusedxml python3 -c "import os, pypandoc, subprocess, sys; env=dict(os.environ, PANDOC_BIN=pypandoc.get_pandoc_path()); subprocess.run([sys.executable, 'scripts/test_standalone.py'], check=True, env=env)"
+
   test-doc-typeset:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -74,6 +90,7 @@ jobs:
           uv run --python 3.12 evals/test_blind.py
           uv run --python 3.12 --script evals/compare_office.py --help
           uv run --python 3.12 --with pymupdf --with python-pptx --with python-docx evals/test_compare_office.py
+          uv run --python 3.12 --with pymupdf --with python-pptx --with python-docx --with pillow --with typst --with pypandoc-binary --with lxml --with pytest pytest -q evals/test_rubric_eval.py
       - name: Save comparison report
         if: always()
         uses: actions/upload-artifact@v4

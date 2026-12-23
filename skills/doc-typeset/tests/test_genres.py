@@ -60,6 +60,7 @@ toc: false
                 str(dest),
                 *map(str, opts),
             ],
+            check=False,
             capture_output=True,
             text=True,
         )

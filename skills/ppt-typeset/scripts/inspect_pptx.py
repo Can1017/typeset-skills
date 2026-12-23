@@ -107,7 +107,7 @@ def export_to_pdf(pptx_path: Path, pdf_path: Path, engine="auto"):
                 ]
             else:
                 raise RuntimeError(f"Unavailable engine: {chosen}")
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=150, env=env)
+            r = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=150, env=env)
             if r.returncode or not pdf.is_file() or not pdf.stat().st_size:
                 raise RuntimeError(f"{chosen} export failed: {r.stderr} {r.stdout}")
             with pymupdf.open(pdf) as doc:
@@ -350,8 +350,8 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
                 dict(**mapped[i], pdf_page=i + 1, fonts=fonts, missing=missing, ink=round(ink, 6),layout=layout_paths.get(num),design=review_page(page,im))
             )
 
-            def issue(code):
-                summary["issues"].append(dict(slide=num, code=code))
+            def issue(code, slide_num=num):
+                summary["issues"].append(dict(slide=slide_num, code=code))
 
             if missing or "\ufffd" in page.get_text():
                 issue("MISSING_GLYPH")

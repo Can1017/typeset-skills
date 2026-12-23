@@ -99,9 +99,9 @@ def read_chart(blob):
         raise ValueError("Review stacked chart manually before conversion.")
     for i, s in enumerate(root.findall(".//{*}ser"), 1):
 
-        def values(tag):
-            return [v.text for v in s.findall("./{*}" + tag + "/{*}*/{*}pt/{*}v")] + [
-                v.text for v in s.findall("./{*}" + tag + "/{*}*/{*}*/{*}pt/{*}v")
+        def values(tag, ser=s):
+            return [v.text for v in ser.findall("./{*}" + tag + "/{*}*/{*}pt/{*}v")] + [
+                v.text for v in ser.findall("./{*}" + tag + "/{*}*/{*}*/{*}pt/{*}v")
             ]
 
         names = values("tx")

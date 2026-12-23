@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "ppt_01_hero_data",
+      "kind": "ppt",
+      "domain": "aerospace_research",
+      "title": "火星机智号试飞复盘（Hero 焦点数据与原生图示）",
+      "source": "ppt_01_hero_data.md",
+      "plan": "ppt_01_hero_data.plan.json",
+      "args": ["--style", "academic", "--palette", "crimson", "--tone", "vivid", "--auto-fit"],
+      "rubric_focus": ["5 秒抓住 266 米主结论", "原生图表与图示可编辑性", "中文字体与版面留白"]
+    },
+    {
+      "id": "ppt_02_tech_arch",
+      "kind": "ppt",
+      "domain": "systems_engineering",
+      "title": "大模型推理分离调度评审（六阶段流程、分层架构与宽表）",
+      "source": "ppt_02_tech_arch.md",
+      "plan": "ppt_02_tech_arch.plan.json",
+      "args": ["--style", "technical", "--palette", "deep_navy", "--tone", "vivid", "--auto-fit"],
+      "rubric_focus": ["高密度技术页信息层级", "六节点流程与三栏对比清晰度", "长英文标识三线表不拥挤"]
+    },
+    {
+      "id": "ppt_03_midstream_revise",
+      "kind": "ppt",
+      "domain": "operations_analytics",
+      "title": "图书馆座位统计与局部数据变更影响测试",
+      "source": "ppt_03_midstream_revise.md",
+      "plan": "ppt_03_midstream_revise.plan.json",
+      "args": ["--style", "business", "--palette", "forest_jade", "--tone", "vivid"],
+      "rubric_focus": ["图表与 KPI 指标口径一致", "局部改数后的影响定位与可复核性"]
+    },
+    {
+      "id": "doc_01_bilingual_journal",
+      "kind": "doc",
+      "domain": "academic_bilingual",
+      "title": "中英双语学术短文（模板有界分页 + 宽表 + 单位防断行）",
+      "source": "doc_01_bilingual_journal.md",
+      "args": ["--template", "../../skills/doc-typeset/examples/journal.json", "--balance", "--target-pages", "2"],
+      "rubric_focus": ["严格遵守模板字号与页边距", "数字与单位不跨行", "长链接悬挂缩进与公式清晰"]
+    },
+    {
+      "id": "doc_02_course_handbook",
+      "kind": "doc",
+      "domain": "cs_education",
+      "title": "算法课程讲义与随堂练习（公式、代码、无框提示块与答案分页）",
+      "source": "doc_02_course_handbook.md",
+      "args": ["--preset", "notes", "--balance"],
+      "rubric_focus": ["目录与书签层级", "代码/公式/提示块阅读节奏", "练习与答案独立分页"]
+    },
+    {
+      "id": "doc_03_decision_memo",
+      "kind": "doc",
+      "domain": "executive_briefing",
+      "title": "算力集群试点立项审批简报（结论先行 + 验收与回退条款）",
+      "source": "doc_03_decision_memo.md",
+      "args": ["--preset", "decision", "--balance"],
+      "rubric_focus": ["首段明确申请事项与预算", "验收阈值与未达标回退路径清晰", "商务无缩进版面干练"]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "1": {"role": "cover", "notes": "建议 20 秒。开场交代火星机智号前五次试飞验证背景。"},
+  "2": {
+    "chart": "bar",
+    "emphasize": "第四次",
+    "indicator_layout": "hero",
+    "primary": 1,
+    "indicators": [
+      {"value": "266 米", "label": "第四次飞行航程", "detail": "占前五次总航程 53.3%"},
+      {"value": "117 秒", "label": "飞行总时长"},
+      {"value": "499 米", "label": "五次累计航程"}
+    ],
+    "credit": "数据来源：NASA/JPL-Caltech Flight Log（2021）",
+    "notes": "建议 45 秒。先指出主数字 266 米，再结合右侧条形图对比五次爬坡曲线。"
+  },
+  "3": {
+    "diagram": {
+      "kind": "flow",
+      "nodes": [
+        {"tag": "01", "title": "地面规划", "detail": "上传航点与安全包线，单向延迟 15 分钟"},
+        {"tag": "02", "title": "起飞爬升", "detail": "双共轴旋翼 2,537 RPM 产生升力"},
+        {"tag": "03", "title": "视觉闭环", "detail": "30 Hz 导航相机融合 IMU 实时纠偏", "highlight": true},
+        {"tag": "04", "title": "安全着陆", "detail": "激光测距定高并回传遥测图像"}
+      ]
+    },
+    "notes": "建议 40 秒。重点解释 15 分钟通信延迟为何迫使机载全自主闭环。"
+  },
+  "4": {
+    "diagram": {
+      "kind": "timeline",
+      "events": [
+        {"date": "04-19", "title": "首次悬停", "detail": "高度 3 米，时长 39.1 秒"},
+        {"date": "04-22", "title": "首次侧移", "detail": "高度 5 米，水平 4 米"},
+        {"date": "04-25", "title": "中距往返", "detail": "水平 100 米，2 m/s"},
+        {"date": "04-30", "title": "航程峰值", "detail": "往返 266 米，117 秒", "highlight": true},
+        {"date": "05-07", "title": "首次转场", "detail": "单程 129 米降落新场"}
+      ]
+    },
+    "notes": "建议 40 秒。前四次均回到原地，第五次才降落至新场地。"
+  },
+  "5": {
+    "diagram": {
+      "kind": "compare",
+      "columns": [
+        {"title": "地球多旋翼", "tag": "常规大气", "points": ["大气密度 1.225 kg/m³", "旋翼转速 300–600 RPM", "支持实时遥控与 GPS"]},
+        {"title": "火星机智号", "tag": "稀薄大气", "highlight": true, "points": ["大气密度仅约地球 1%", "转速达 2,537 RPM（近 0.7 马赫）", "无 GPS 且通信延迟 15 分钟"]}
+      ]
+    },
+    "notes": "建议 35 秒。通过两栏对照总结气动与控制边界差异。"
+  }
+}

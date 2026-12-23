@@ -24,7 +24,7 @@ def pandoc(data, *args):
     binary = os.environ.get("PANDOC_BIN") or shutil.which("pandoc")
     if not binary:
         raise ValueError("Install Pandoc or set PANDOC_BIN for structured Markdown")
-    result = subprocess.run([binary, *args], input=data, capture_output=True, timeout=60)
+    result = subprocess.run([binary, *args], check=False, input=data, capture_output=True, timeout=60)
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace"))
     return result.stdout
@@ -71,11 +71,11 @@ def materialize(slide, equations):
         text = node.text
         pos = 0
 
-        def add_literal(value):
+        def add_literal(value, base_run=r):
             if value:
-                run = deepcopy(r)
+                run = deepcopy(base_run)
                 run.find(A + "t").text = value
-                r.addprevious(run)
+                base_run.addprevious(run)
 
         for match in TOKEN.finditer(text):
             add_literal(text[pos : match.start()])
@@ -237,9 +237,9 @@ def bind_citations(entries, bib):
                 entry[field] = [
                     re.sub(
                         r"〔[^〕]+〕",
-                        lambda m: (
+                        lambda m, lbl=label, k_ref=key: (
                             "〔"
-                            + "、".join(label if k == key else k for k in m[0][1:-1].split("、"))
+                            + "、".join(lbl if k == k_ref else k for k in m[0][1:-1].split("、"))
                             + "〕"
                         ),
                         s,
