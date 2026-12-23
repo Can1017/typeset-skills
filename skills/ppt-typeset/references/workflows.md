@@ -66,3 +66,28 @@ uv run scripts/inspect_pptx.py out/new.pptx --baseline old.pptx --allow-changes 
 4. 不适合弹窗的批处理选 `--engine libreoffice`。在 Mac 上没有自定义 Fontconfig 时导出进程会临时加载系统和用户字体目录。Linux 建议安装 `fonts-noto-cjk`。最终在目标投影环境中复看。
 
 设计与测试参考了 [Anthropic 的 PPTX 技能](https://github.com/anthropics/skills/blob/main/skills/pptx/SKILL.md)中的逐页复查与修订后重导出方法，以及 OpenAI Presentations 技能对母版、可编辑证据、讲稿和来源核对的要求。实现及测试为本项目编写。
+
+## 从真实版式开始
+
+`extract_template.py` 输出的 `template_manifest.json` 包含各母版、版式及占位符的名称、几何位置、类型和 `idx`，以及母版和布局中的固定文字 `fixed_text`。编号不一定从零开始，不能拿第几个形状代替占位符索引。
+
+| 文件参数 | 示例内容 | 行为 |
+|---|---|---|
+| `--layouts` | `{"1":"Request","2":"1:3"}` | 使用唯一名称，或从 1 开始的母版号和版式号 |
+| `--slots` | `{"default":{"title":102,"body":103},"2":{"title":0,"body":2,"media":1}}` | 按页使用占位符 idx，可指定 title、body、media、source、section。逐页项整体替代 default |
+| `--template-text` | `{"旧项目名":"新项目名"}` | 匹配完整静态段落，替换全部同名项，保留首个文本片段格式。含链接的目标需手工处理 |
+
+```bash
+uv run scripts/extract_template.py school.pptx --out-dir out/catalog --sheet
+uv run scripts/build_slides.py talk.md --template school.pptx --layouts layouts.json --slots slots.json --template-text replace.json -o out/talk.pptx
+```
+
+不传替换字典时原有母版文字保留。原件不变。交付前要检查未替换的固定声明、页脚文字和示例背景。图文版式优先使用原生图片占位符，`--image-fit contain` 保留整个画面，`cover` 只对真实图片占位符执行裁切。表格、代码和图表按选定区域重新生成，可编辑图表保留工作簿。复杂设计、动画和原表格特效仍需实机复核。
+
+## 现场稿的选材与节奏
+
+无模板时根据标题、关键指标和代码块选择风格。明确的 `--style` 以及项目配置优先。默认提供学术浅色、技术深蓝、商务深绿，商务首尾页可用深色。不会在页面顶部强制添加装饰色条。原稿文件名和行号留在备注，公开来源可用 `--credit`。
+
+`--focus` 接受按页的一至两组数字和说明，限纯文字页。`--plan` 接受按页的 `section`、`credit`、`role`、`notes`、`seconds` 或 `chart`，可同时使用。`role` 取 cover、content、data、picture、steps、focus、closing。逐页秒数须填全且与总时长一致。转换表格时第一列是唯一类别，其余列为原始数值，单位写在表头。百分数字符串和重复类别会被拒绝。原始表格留在讲稿 JSON，勿将私人记录直接外发。
+
+`render.json` 的 `pages_detail[].design` 包含标题与正文的字号比、细字、均匀底色上的低对比提示、文字左边界和纵向分布。`design.longest_repeat` 记录重复版式长度。启发式指标只用于复查，不能判断叙事和审美。文字小于 12 磅、颜色复杂或连续四页使用同一布局时，尤其要看实际画面。

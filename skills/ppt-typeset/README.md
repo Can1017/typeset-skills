@@ -20,7 +20,7 @@ uv run scripts/inspect_pptx.py out/demo.pptx --sheet --out-dir out/preview
 
 ## 从文档到汇报
 
-让助手制作时，可以直接说「用这份讲义做 6 分钟课堂汇报，保留原表，标明出处，讲稿放在备注里」。没指定风格时使用学术版。可提供实际的 PPTX 或 POTX 模板。
+让助手制作时，可以直接说「用这份讲义做 6 分钟课堂汇报，保留原表，标明出处，讲稿放在备注里」。没指定风格时，按标题、关键指标和代码块选择版式。可提供实际的 PPTX 或 POTX 模板。
 
 ```bash
 uv run scripts/build_slides.py examples/brief.md --seconds 90 -o out/talk.pptx
@@ -31,7 +31,7 @@ uv run scripts/build_slides.py report.docx --template school.pptx --layout 1:2 -
 
 `--compare` 用同一份[虚构的图书馆观察记录](examples/brief.md)试排三版。下图均为 PowerPoint 实测。每版有独立文稿、逐页图和讲稿，建议先看图再决定。
 
-**学术版**保留章节标记和资料出处。
+**学术版**使用浅底和衬线标题。资料位置保留在备注，可用 `--credit` 显示来源。
 
 ![学术版](docs/academic.jpg)
 
@@ -39,7 +39,7 @@ uv run scripts/build_slides.py report.docx --template school.pptx --layout 1:2 -
 
 ![商务版](docs/business.jpg)
 
-**技术版**用编号区分步骤。
+**技术版**使用深蓝主题，步骤页用编号组织内容。
 
 ![技术版](docs/technical.jpg)
 
@@ -87,3 +87,16 @@ uv run scripts/check_pptx.py out/research.pptx --delivery
 原生分类图表示例包含饼图、圆环图、堆叠柱形图和面积图。数值为虚构演示数据。制作方法见[工作流](references/workflows.md)。
 
 ![四种新增原生图表的 PowerPoint 实测](docs/charts.png)
+
+## 直接试用两分钟决策汇报
+
+[原稿](examples/decision.md) · [两个核心指标](examples/metrics.json) · [逐页方案](examples/decision-plan.json) · [如何套用外部模板](references/workflows.md#从真实版式开始)
+
+```bash
+uv run scripts/build_slides.py examples/decision.md --focus examples/metrics.json --plan examples/decision-plan.json --seconds 120 --credit "北苑食堂午餐试点记录（虚构数据）" -o out/decision.pptx
+uv run scripts/inspect_pptx.py out/decision.pptx --sheet --out-dir out/decision
+```
+
+![Microsoft PowerPoint 实测的三页决策汇报](docs/layouts.jpg)
+
+这份稿件用深色首尾页和浅色证据页。第二页的柱图由原表明确指定转换，源数据在嵌入工作簿中。没有现成模板时，程序在 PowerPoint 母版下注册七个命名版式，支持后续套用。已有模板可按命名布局、占位符和静态文字清单处理。

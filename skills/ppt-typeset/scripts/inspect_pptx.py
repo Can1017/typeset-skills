@@ -25,7 +25,8 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pymupdf
-from deck import atomic, index, parse_slide_list, text_of, write_json
+from deck import atomic, index, parse_slide_list, text_of, write_json, related
+from design_review import overview,review_page
 from PIL import Image, ImageChops, ImageDraw
 
 
@@ -224,10 +225,12 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
     summary = dict(slide_images=[], sheet=None, issues=[], warnings=[], pages_detail=[])
     expected = {}
     declared_fonts = {}
+    layout_paths={}
     if source:
         with zipfile.ZipFile(source) as z:
             _, slides = index(z)
             for s in slides:
+                layout_paths[s["slide"]]=related(z,s["part"],"slideLayout")
                 sroot = ET.fromstring(z.read(s["part"]))
                 expected[s["slide"]] = text_of(sroot)
                 declared_fonts[s["slide"]] = declared_slide_fonts(sroot)
@@ -258,7 +261,7 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             ink = 1 - sum(im.convert("L").histogram()[248:]) / (im.width * im.height)
             fonts = sorted({s["font"] for s in traces})
             summary["pages_detail"].append(
-                dict(**mapped[i], pdf_page=i + 1, fonts=fonts, missing=missing, ink=round(ink, 6))
+                dict(**mapped[i], pdf_page=i + 1, fonts=fonts, missing=missing, ink=round(ink, 6),layout=layout_paths.get(num),design=review_page(page,im))
             )
 
             def issue(code):
@@ -287,6 +290,7 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             with atomic(path, ".jpg", source, pdf_path) as tmp:
                 sheet.save(tmp, quality=90)
             summary["sheet"] = str(path)
+    summary["design"]=overview(summary["pages_detail"])
     return summary
 
 

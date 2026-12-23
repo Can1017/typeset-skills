@@ -1,0 +1,107 @@
+{
+  "source": "Word",
+  "page": {
+    "left": 24.007,
+    "right": 24.007,
+    "top": 25.4,
+    "bottom": 25.4,
+    "width": 215.9,
+    "height": 279.4
+  },
+  "notes": [],
+  "title": {
+    "line": 35.7,
+    "exact": true,
+    "at_least": false,
+    "after": 6.0,
+    "align": "center",
+    "before": 4.0,
+    "bold": true,
+    "color": "114C60",
+    "font": "Source Han Serif SC",
+    "indent": 0.0,
+    "latin_font": "Arial",
+    "pt": 21.0
+  },
+  "body": {
+    "line": 18.7,
+    "exact": true,
+    "at_least": false,
+    "after": 6.0,
+    "align": "both",
+    "before": 4.0,
+    "bold": false,
+    "color": "222222",
+    "font": "Source Han Serif SC",
+    "indent": 22.0,
+    "latin_font": "Arial",
+    "pt": 11.0
+  },
+  "h1": {
+    "line": 23.8,
+    "exact": true,
+    "at_least": false,
+    "after": 6.0,
+    "align": "left",
+    "before": 4.0,
+    "bold": true,
+    "color": "114C60",
+    "font": "Source Han Serif SC",
+    "indent": 0.0,
+    "latin_font": "Arial",
+    "pt": 14.0
+  },
+  "source_note": {
+    "line": 17.0,
+    "exact": true,
+    "at_least": false,
+    "after": 6.0,
+    "align": "right",
+    "before": 4.0,
+    "bold": false,
+    "color": "44586A",
+    "font": "Source Han Serif SC",
+    "indent": 0.0,
+    "latin_font": "Arial",
+    "pt": 10.0
+  },
+  "caption": {
+    "line": 17.0,
+    "exact": true,
+    "at_least": false,
+    "after": 6.0,
+    "align": "left",
+    "before": 4.0,
+    "bold": true,
+    "color": "114C60",
+    "font": "Source Han Serif SC",
+    "indent": 0.0,
+    "latin_font": "Arial",
+    "pt": 10.0
+  },
+  "h2": {
+    "pt": 13.0,
+    "bold": true,
+    "color": "4F81BD",
+    "before": 10.0,
+    "after": 0.0
+  },
+  "h3": {
+    "bold": true,
+    "color": "4F81BD",
+    "before": 10.0,
+    "after": 0.0
+  },
+  "subtitle": {
+    "pt": 12.0,
+    "color": "4F81BD"
+  },
+  "samples": {
+    "title": 1,
+    "body": 1,
+    "h1": 1,
+    "source_note": 1,
+    "caption": 1
+  },
+  "version": 1
+}

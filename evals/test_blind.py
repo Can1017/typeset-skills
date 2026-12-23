@@ -10,6 +10,7 @@ import json
 import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
+
 import pymupdf
 from blind import prepare, score
 
@@ -30,9 +31,11 @@ with tempfile.TemporaryDirectory() as td:
         rows = list(csv.reader(f))
     for row in rows[1:]:
         row[3:8] = [2, 3, 4, 1, 2.5]
+        row[9:] = [5, 3, 4, 2, 5]
     with file.open("w", encoding="utf-8-sig", newline="") as f:
         csv.writer(f).writerows(rows)
     with redirect_stdout(io.StringIO()) as capture:
         score(dest)
     assert capture.getvalue().count("median_layout") == 2
+    assert capture.getvalue().count("reading_order") == 2
     print("PASS reader packet and scoring")

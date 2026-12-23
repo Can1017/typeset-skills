@@ -181,8 +181,10 @@ def catalog(z):
                 ph = shape.find("./*/p:nvPr/p:ph", NS)
                 if ph is None:
                     continue
+                props=shape.find("./*/p:cNvPr",NS)
                 shapes.append(
                     dict(
+                        name=props.get("name","") if props is not None else "",
                         idx=int(ph.get("idx", "0")),
                         type=ph.get("type", "obj"),
                         bbox_in=box(shape),

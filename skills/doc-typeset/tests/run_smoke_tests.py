@@ -119,7 +119,7 @@ def main():
         from docx import Document
         d4 = Document(str(out4.with_suffix(".docx")))
         assert len(d4.element.xpath("//m:oMath")) == 1, "Lost math in DOCX tip"
-        assert any(p.text.startswith("◆ 提示  ") and p._p.xpath(".//m:oMath")
+        assert any(p.text.startswith("提示　") and p._p.xpath(".//m:oMath")
                    for p in d4.paragraphs), "Expected formula alongside tip label"
         brs = d4.element.xpath('//w:br[@w:type="page"]')
         assert len(brs) >= 1, "Expected explicit page break in DOCX!"

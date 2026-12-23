@@ -23,7 +23,7 @@ description: >-
 | 日常文书、作业核对或润色比对 | 用 `review_writing.py --brief / --against` 核查 | [daily_writing.md](references/daily_writing.md) |
 | 直接排版（未提模板） | 按文体直接选下表预设，勿索要外部模板 | 见第 2 节 |
 | 审阅或写入 Word 修订痕迹与批注 | 先用 `revise_docx.py --inspect` 读取已有修订与批注锚点；写入时用 `revise_docx.py --author --edits` 另存新稿并回读 | [revisions.md](references/revisions.md) |
-| 仿照 Word / PDF 范文版式 | `--template` 提取样式；需封面/页眉/编号加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
+| 仿照 Word / PDF 范文版式 | `--template` 提取样式。自定义 Word 样式可配 `--style-map`，需封面、页眉、编号时加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
 | 保留原 Word 结构并填 `{{字段}}` | 先列字段再 `fill_docx.py`；插多段正文加 `--body` | [template_workflow.md](references/template_workflow.md#填写固定-word-表单) |
 
 需要把成稿转成汇报时，可选用独立安装的 `ppt-typeset`。首选 Markdown 或 DOCX 原稿，使用其 `scripts/build_slides.py`，检查讲稿中的出处与图表。只需文档交付时无需安装 PPT 技能。
@@ -37,9 +37,15 @@ description: >-
 | `tech` | 技术方案、架构规范 | `modern` | `2em` | 自动编号 / `slate` |
 | `exam` | 闭卷试卷、随堂测验 | `classic` | `2em` | 关 / `black` |
 | `memo` | 单页备忘录、速记小抄 | `modern` | `2em` | 关 / `slate` |
+| `brief` | 运营简报、项目周报 | `modern` | `0pt` | 关 / 深蓝 |
+| `decision` | 审批请求、决策简报 | `modern` | `0pt` | 关 / 深绿 |
+
+有指定模板时，先检查正文、标题、表题和来源对应的样式。缺项才使用内置预设。不要擅自复用范文里的署名或正文。来源、表注和图注独立成段，默认不缩进。正文中“来源于……”不按出处处理。
+
+论文、试卷用 `plain` 保留提示的原句，不额外添加标签、边框和底色。写论文时把重要限制放在方法或讨论中。讲义用浅底和简洁文字标签。审批简报首句明确申请事项与金额，验收条件分开列出并注明未达标时的动作。运营简报先写变化与基准，再写原因和下一步。
 
 - **字体方案（`--font-pack` / `font_pack`）**：`classic` | `editorial` | `modern` | `book` | `wenkai`；YAML 支持单项覆盖：`body_font`、`heading_font`、`code_font` 同时作用于 Typst PDF 与 Word DOCX，`quote_font`、`math_font` 仅作用于 Typst PDF。
-- **提示块（`--callout-style` / `callout_style`）**：默认 `surface`（无框暖纸底纹 + `◆` 微符号），可选 `hanging` | `rule` | `frame` | `leftbar`（Typst 与 Word 均差异化实现）；正文使用 `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`。
+- **提示块（`--callout-style` / `callout_style`）**：按文体使用 `plain`、`lead` 或 `surface`，还可选 `hanging` | `rule` | `frame` | `leftbar`（Typst 与 Word 均差异化实现）；正文使用 `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`。
 - **常用标记**：公式 `$...$` / `$$...$$`；强制分页独立一行 `<!-- pagebreak -->`；文献键 `[@key]`；YAML 开关写 `true/false`，CLI 开关写 `on/off`；项目目录可放 `.typeset.yaml`（`doc:` 段）持久化默认 `preset` / `font_pack` / `callout_style`；含 ```` ```mermaid ```` 且本机装有 `mmdc` 时 `build_doc.py` 自动转图嵌入。
 
 ```yaml
@@ -48,9 +54,9 @@ title: 文档标题
 subtitle: 副标题（可选）
 author: 作者
 date: 2026-12-18
-preset: notes          # auto | notes | academic | tech | exam | memo
+preset: notes          # auto | notes | academic | tech | exam | memo | brief | decision
 font_pack: editorial   # auto | classic | editorial | modern | book | wenkai
-callout_style: surface # auto | surface | hanging | rule | frame | leftbar
+callout_style: surface # auto | plain | lead | surface | hanging | rule | frame | leftbar
 toc: true              # true | false
 ---
 ```

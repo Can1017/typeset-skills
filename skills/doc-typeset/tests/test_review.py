@@ -225,7 +225,7 @@ def pagination(root):
         dest = root / style
         opts = [EX / "lesson.md", "--callout-style", style]
         run("build_doc.py", *opts, "--format", "docx", "-o", dest)
-        expected = "提示：" if style == "leftbar" else "◆ 提示  "
+        expected = "提示：" if style == "leftbar" else "提示　"
         assert any(
             p.text.startswith(expected) and p._p.xpath(".//m:oMath")
             for p in Document(dest.with_suffix(".docx")).paragraphs

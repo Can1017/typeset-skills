@@ -601,7 +601,6 @@ def add_chrome(
     scale = min(width / (40 / 3), height / 7.5, 1)
     margin = 0.65 * scale
     content = width - 2 * margin
-    add_rule(slide, 0, 0, width, h=0.07 * scale, color=primary)
     add_textbox(
         slide,
         margin,

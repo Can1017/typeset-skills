@@ -14,7 +14,18 @@ from pathlib import Path
 
 import pymupdf
 
-COLUMNS = ["case", "trial", "label", "correct", "questions", "layout_1_to_5", "edits", "minutes", "notes"]
+VISUAL = ["hierarchy", "spacing", "contrast", "reading_order", "genre_fit"]
+COLUMNS = [
+    "case",
+    "trial",
+    "label",
+    "correct",
+    "questions",
+    "layout_1_to_5",
+    "edits",
+    "minutes",
+    "notes",
+] + VISUAL
 
 
 def prepare(folders, dest, trials, seed):
@@ -58,6 +69,7 @@ def score(folder):
     if len(rows) != len(key) or set(r["label"] for r in rows) != set(key):
         raise ValueError("Missing or duplicate rating")
     scores = {}
+    aesthetic = {}
     for r in rows:
         name = key[r["label"]][0]
         n, total, layout, edits = map(int, [r["correct"], r["questions"], r["layout_1_to_5"], r["edits"]])
@@ -70,6 +82,13 @@ def score(folder):
             and 0 <= minutes < float("inf")
         ):
             raise ValueError("Check rating values")
+        if any(r.get(k) for k in VISUAL):
+            for field in VISUAL:
+                if r.get(field):
+                    rating = int(r[field])
+                    if not 1 <= rating <= 5:
+                        raise ValueError(f"{field} should be between 1 and 5")
+                    aesthetic.setdefault(name, {}).setdefault(field, []).append(rating)
         scores.setdefault(name, []).append([n, total, layout, edits, minutes])
     for name, values in scores.items():
         correct, questions, layout, edits, minutes = zip(*values)
@@ -81,6 +100,10 @@ def score(folder):
                 median_layout=statistics.median(layout),
                 median_edits=statistics.median(edits),
                 median_minutes=statistics.median(minutes),
+                visual={
+                    k: {"median": statistics.median(v), "n": len(v)}
+                    for k, v in aesthetic.get(name, {}).items()
+                },
             ),
         )
 

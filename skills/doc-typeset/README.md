@@ -103,9 +103,9 @@ uv run scripts/build_doc.py examples/lesson.md --template ref.docx --deep-templa
 
 > 支持在 YAML 中单项覆盖 `body_font`、`heading_font`、`quote_font`、`code_font`、`math_font`，也可用 `--compare classic,editorial,wenkai --preview out/compare.png` 一键横向对比多版首页。
 
-### 5 种印刷级提示块（`--callout-style` / `callout_style`）
+### 按文体区分提示块（`--callout-style` / `callout_style`）
 
-Markdown 使用标准 `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `[!CAUTION]`，默认采用 **`surface`（无框暖纸底纹 + `◆` 微符号）** 替代传统左竖线框：
+Markdown 使用标准 `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `[!CAUTION]`，默认按文体区分。论文与正式研究稿使用无框直排。课堂讲义的 `surface` 使用浅底文字提示。商务简报使用 `lead`，以简短结论句引出正文。
 
 [![四种印刷级提示块样式实渲染对比](docs/previews/callouts.png)](docs/previews/callouts.png)
 
@@ -144,3 +144,15 @@ uv run scripts/inspect_pdf.py new.pdf --baseline old.pdf --report check.json --o
 ![Word 中的表题修订与批注](docs/previews/word-review.jpg)
 
 生成 DOCX 后可运行 `uv run scripts/office_check.py out/paper.docx`。本地脚本检查结构和显式差异，模型负责事实核验、文献判断、论证与文风。
+
+
+## 学术论文与商务简报
+
+预设按文体选择无框论文段落、讲义提示与商务结论段。论文不会默认插入带底色的提醒框或提示标签。
+
+```bash
+uv run scripts/build_doc.py examples/field_study.md --preset academic --format pdf -o out/study
+uv run scripts/build_doc.py examples/approval.md --preset decision -o out/approval
+```
+
+论文和简报的样张见[写作实例](docs/examples.md)，模板流程见[模板与表单](references/template_workflow.md)。

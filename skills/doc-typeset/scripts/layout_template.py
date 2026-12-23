@@ -14,6 +14,9 @@ ROLES = {
     "Heading 1": "h1",
     "Heading 2": "h2",
     "Heading 3": "h3",
+    "Source Attribution": "source_note",
+    "Caption": "caption",
+    "Image Caption": "figure_caption",
     "Normal": "body",
     "Body Text": "body",
     "First Paragraph": "body",
@@ -48,6 +51,9 @@ def props(el):
         face = value(r, "rFonts", "eastAsia") or value(r, "rFonts", "ascii")
         if face:
             result["font"] = face
+        latin = value(r, "rFonts", "ascii") or value(r, "rFonts", "hAnsi")
+        if latin and latin != face:
+            result["latin_font"] = latin
         if value(r, "sz"):
             result["pt"] = int(value(r, "sz")) / 2
         if r.find(W + "b") is not None:
@@ -62,7 +68,9 @@ def props(el):
         align = value(p, "jc")
         if align in ("both", "left", "center", "right"):
             result["align"] = align
-        if value(p, "ind", "firstLine"):
+        if value(p, "ind", "firstLineChars") is not None:
+            result["indent_chars"] = int(value(p, "ind", "firstLineChars")) / 100
+        elif value(p, "ind", "firstLine"):
             result["indent"] = int(value(p, "ind", "firstLine")) / 20
         if value(p, "spacing", "line"):
             rule = value(p, "spacing", "lineRule")
@@ -73,12 +81,18 @@ def props(el):
     return result
 
 
-def word_profile(path, deep=False):
+def resolve_indent(settings):
+    if "indent_chars" in settings:
+        settings["indent"] = round(settings.pop("indent_chars") * settings.get("pt", 12), 3)
+    return settings
+
+
+def word_profile(path, deep=False, style_map=None):
     with ZipFile(path) as z:
-        return _read_word_profile(z, deep)
+        return _read_word_profile(z, deep, style_map)
 
 
-def _read_word_profile(z, deep):
+def _read_word_profile(z, deep, style_map=None):
     def read(name):
         if z.getinfo(name).file_size > 32 * 1024**2:
             raise ValueError("模板 XML 超过 32 MiB")
@@ -93,19 +107,13 @@ def _read_word_profile(z, deep):
     if sections:
         section = sections[-1]
         for k in ("left", "right", "top", "bottom", "width", "height"):
-            val = (
-                value(section, "pgSz", k[0])
-                if k in ("width", "height")
-                else value(section, "pgMar", k)
-            )
+            val = value(section, "pgSz", k[0]) if k in ("width", "height") else value(section, "pgMar", k)
             if val:
                 profile["page"][k] = round(int(val) * 25.4 / 1440, 3)
         if len(sections) > 1:
             profile["notes"].append("多节文档仅提取末节页面参数")
     ids = {
-        s.get(W + "styleId"): s
-        for s in styles.findall(W + "style")
-        if s.get(W + "type") == "paragraph"
+        s.get(W + "styleId"): s for s in styles.findall(W + "style") if s.get(W + "type") == "paragraph"
     }
     default = next((k for k, s in ids.items() if s.get(W + "default") == "1"), "Normal")
 
@@ -116,7 +124,10 @@ def _read_word_profile(z, deep):
             key = value(ids[key], "basedOn")
         output = {}
         for k in reversed(chain):
-            output.update(props(ids[k]))
+            item = props(ids[k])
+            if "indent" in item:
+                output.pop("indent_chars", None)
+            output.update(item)
         return output
 
     names = {name.lower(): role for name, role in ROLES.items()}
@@ -125,19 +136,47 @@ def _read_word_profile(z, deep):
             "标题": "title",
             "副标题": "subtitle",
             "正文": "body",
+            "来源": "source_note",
+            "资料来源": "source_note",
+            "数据来源": "source_note",
+            "表注": "source_note",
+            "图注来源": "source_note",
+            "表题": "caption",
+            "题注": "caption",
+            "图题": "figure_caption",
             **{"标题 " + str(i): "h" + str(i) for i in (1, 2, 3)},
         }
     )
     roles = {k: names.get((value(s, "name") or "").lower()) for k, s in ids.items()}
+    # Custom heading names often only expose their outline level.
+    for key, sty in ids.items():
+        level = value(sty.find(W + "pPr"), "outlineLvl")
+        if not roles[key] and level in ("0", "1", "2"):
+            roles[key] = "h" + str(int(level) + 1)
+    if style_map is not None and not isinstance(style_map, dict):
+        raise ValueError("样式映射需要 JSON 对象")
+    selected = {}
+    for role, name in (style_map or {}).items():
+        if role not in ROLES.values() or not isinstance(name, str) or not name.strip():
+            raise ValueError(f"无效的样式映射 {role}")
+        matches = [
+            key
+            for key, sty in ids.items()
+            if name.casefold() in (key.casefold(), (value(sty, "name") or "").casefold())
+        ]
+        if len(matches) != 1 or matches[0] in selected.values():
+            raise ValueError(f"样式须唯一且不能重复分配 {name}")
+        key = matches[0]
+        selected[role] = key
+        roles[key] = role
+        profile[role] = resolve_indent(resolve(key))
     for k, role in roles.items():
         if role and role not in profile and (role != "body" or k == default):
             profile[role] = resolve(k)
     if deep:
         from word_template import extract_details
 
-        profile["word"] = extract_details(
-            read, set(z.namelist()), body, sections, resolve, roles, ids
-        )
+        profile["word"] = extract_details(read, set(z.namelist()), body, sections, resolve, roles, ids)
     samples = {}
     index = 0
     for p in body.findall(W + "p"):
@@ -146,20 +185,48 @@ def _read_word_profile(z, deep):
             continue
         style = value(p.find(W + "pPr"), "pStyle") or default
         role = roles.get(style)
+        if style not in selected.values() and role in ("body", None):
+            text = "".join(t.text or "" for t in p.iter(W + "t")).strip()
+            if re.match(
+                r"^(?:数据来源|资料来源|图片来源|来源|图源|出处|注|图注|表注|sources?|note)[：:　 \t]",
+                text,
+                re.I,
+            ):
+                role = "source_note"
         settings = resolve(style)
-        settings.update(props(p))
+        direct = props(p)
+        if "indent" in direct:
+            settings.pop("indent_chars", None)
+        settings.update(direct)
         settings.update(props(max(runs, key=lambda r: len(r.findtext(W + "t", "")))))
-        if role in ("body", None) and index <= 1 and settings.get("align") == "center":
+        if (
+            style not in selected.values()
+            and role in ("body", None)
+            and index <= 1
+            and settings.get("align") == "center"
+        ):
             if index == 0 and (settings.get("bold") or settings.get("pt", 0) >= 16):
                 role = "title"
             elif index == 1 and "title" in samples:
                 role = "subtitle"
-        if role:
+        resolve_indent(settings)
+        if role and (role not in selected or selected[role] == style):
+            if (
+                role == "source_note"
+                and style not in selected.values()
+                and roles.get(style) in ("body", None)
+            ):
+                settings["indent"] = (
+                    settings.get("indent", 0) if {"indent", "indent_chars"} & direct.keys() else 0
+                )
             samples.setdefault(role, []).append(settings)
         index += 1
     for role, rows in samples.items():
         # Direct formatting in a real example overrides stock styles.
         profile[role] = mode(rows)
+    for role in set(ROLES.values()):
+        if role in profile:
+            resolve_indent(profile[role])
     profile["samples"] = {k: len(v) for k, v in samples.items()}
     if not samples.get("title") and not profile.get("title"):
         profile["notes"].append("未识别主标题，使用内置标题")
@@ -176,11 +243,17 @@ def pdf_profile(path):
             raise ValueError("需要可读取的文本型 PDF")
         paper = f[0].rect
         spans = []
+        attributed = []
         for i in range(min(len(f), 8)):
             for block in f[i].get_text(
                 "dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
             )["blocks"]:
                 for line in block.get("lines", []):
+                    raw = "".join(sp["text"] for sp in line["spans"]).strip()
+                    if line["spans"] and re.match(
+                        r"^(?:数据来源|资料来源|来源|图源|出处|表注|图注|sources?)[：:　 \t]", raw, re.I
+                    ):
+                        attributed.append(max(line["spans"], key=lambda sp: len(sp["text"])))
                     for s in line["spans"]:
                         txt = s["text"].strip()
                         if len(txt) >= 3 and 6 <= s["size"] <= 48:
@@ -211,24 +284,41 @@ def pdf_profile(path):
                 "width": round(paper.width * 25.4 / 72, 2),
                 "height": round(paper.height * 25.4 / 72, 2),
             },
-            "body": mode(
-                [style(s) for _, s, _ in spans if abs(s["size"] - size) <= 0.25]
-            ),
-            "notes": [
-                "按前八页文字估计。PDF 字体名可能需替换，页边距和未识别项使用内置值"
-            ],
+            "body": mode([style(s) for _, s, _ in spans if abs(s["size"] - size) <= 0.25]),
+            "notes": ["按前八页文字估计。PDF 字体名可能需替换，页边距和未识别项使用内置值"],
         }
+
+        def alignment(span):
+            left, _, right, _ = span["bbox"]
+            if abs(left + right - paper.width) < paper.width * 0.06:
+                return "center"
+            if left > paper.width * 0.45 and right > paper.width * 0.72:
+                return "right"
+            return "left"
+
         if title:
-            result["title"] = style(max(title, key=lambda s: s["size"]))
+            largest = max(title, key=lambda s: s["size"])
+            result["title"] = style(largest)
+            result["title"]["align"] = alignment(largest)
+        if attributed:
+            result["source_note"] = mode(
+                [
+                    dict(style(span), align=alignment(span), indent=0)
+                    for span in attributed
+                    if 6 <= span["size"] <= 48
+                ]
+            )
         return result
 
 
-def extract(path, deep=False):
+def extract(path, deep=False, style_map=None):
     ext = Path(path).suffix.lower()
+    if style_map is not None and ext not in (".docx", ".dotx"):
+        raise ValueError("--style-map 仅用于 Word 模板")
     if deep and ext not in (".docx", ".dotx", ".json"):
         raise ValueError("深度模板需要 DOCX、DOTX 或已保存的 Word 版式")
     if ext in (".docx", ".dotx"):
-        result = word_profile(path, deep)
+        result = word_profile(path, deep, style_map)
     elif ext == ".json":
         result = validate(json.loads(Path(path).read_text(encoding="utf-8")))
         if deep and not result.get("word"):
@@ -271,7 +361,9 @@ def typ_text(style, fonts, size, weight, color):
         fonts = (
             "("
             + "".join(
-                json.dumps(f, ensure_ascii=False) + ", " for f in (face, alias) if f
+                json.dumps(f, ensure_ascii=False) + ", "
+                for f in (style.get("latin_font"), face, alias)
+                if f
             )
             + fonts[1:]
         )
@@ -285,7 +377,8 @@ def typ_text(style, fonts, size, weight, color):
 
 
 def apply_word(doc, profile, page):
-    from docx.enum.text import WD_ALIGN_PARAGRAPH as A, WD_LINE_SPACING as LS
+    from docx.enum.text import WD_ALIGN_PARAGRAPH as A
+    from docx.enum.text import WD_LINE_SPACING as LS
     from docx.oxml.ns import qn
     from docx.shared import Mm, Pt, RGBColor
 
@@ -303,7 +396,7 @@ def apply_word(doc, profile, page):
             continue
         st = doc.styles[name]
         if "font" in settings:
-            st.font.name = settings["font"]
+            st.font.name = settings.get("latin_font", settings["font"])
             st.element.get_or_add_rPr().rFonts.set(qn("w:eastAsia"), settings["font"])
         if "pt" in settings:
             st.font.size = Pt(settings["pt"])
@@ -333,16 +426,34 @@ def apply_word(doc, profile, page):
                 ind.attrib.pop(qn("w:firstLineChars"), None)
     for p in doc.paragraphs:
         role = ROLES.get(p.style.name)
-        if role in ("title", "subtitle") and "align" in profile.get(role, {}):
+        if role in (
+            "title",
+            "subtitle",
+            "caption",
+            "figure_caption",
+            "source_note",
+            "h1",
+            "h2",
+            "h3",
+        ) and "indent" in profile.get(role, {}):
+            p.paragraph_format.first_line_indent = None
+        if role in (
+            "title",
+            "subtitle",
+            "caption",
+            "figure_caption",
+            "source_note",
+            "h1",
+            "h2",
+            "h3",
+        ) and "align" in profile.get(role, {}):
             p.alignment = align[profile[role]["align"]]
 
 
 def library():
     import os
 
-    return Path(
-        os.environ.get("CN_DOC_TEMPLATE_DIR", "~/.config/cn-doc-typeset/templates")
-    ).expanduser()
+    return Path(os.environ.get("CN_DOC_TEMPLATE_DIR", "~/.config/cn-doc-typeset/templates")).expanduser()
 
 
 def reference(path):
@@ -390,8 +501,7 @@ def validate(profile):
 
     page = profile.setdefault("page", {})
     if not isinstance(page, dict) or any(
-        k not in ("width", "height", "top", "bottom", "left", "right")
-        or not number(v, 0, 2000)
+        k not in ("width", "height", "top", "bottom", "left", "right") or not number(v, 0, 2000)
         for k, v in page.items()
     ):
         raise ValueError("页面参数应为毫米数值")
@@ -400,6 +510,7 @@ def validate(profile):
         if not isinstance(style, dict) or set(style) - {
             "pt",
             "font",
+            "latin_font",
             "bold",
             "color",
             "align",
@@ -411,9 +522,7 @@ def validate(profile):
             "after",
         }:
             raise ValueError(f"未知样式字段 {role}")
-        if not number(style.get("pt", 12), 4, 100) or not number(
-            style.get("indent", 0), 0, 300
-        ):
+        if not number(style.get("pt", 12), 4, 100) or not number(style.get("indent", 0), 0, 300):
             raise ValueError(f"{role} 字号或缩进超出支持范围")
         if not all(number(style.get(k, 0), 0, 300) for k in ("before", "after")):
             raise ValueError(f"{role} 段落间距无效")
@@ -429,7 +538,11 @@ def validate(profile):
                 raise ValueError(f"{role}.{key} 必须为布尔值")
         if style.get("align", "left") not in ("left", "right", "center", "both"):
             raise ValueError(f"{role} 对齐方式无效")
-        for key, pattern in [("color", r"[A-Fa-f0-9]{6}"), ("font", r"[\w .-]{1,100}")]:
+        for key, pattern in [
+            ("color", r"[A-Fa-f0-9]{6}"),
+            ("font", r"[\w .-]{1,100}"),
+            ("latin_font", r"[\w .-]{1,100}"),
+        ]:
             if key in style and (
                 not isinstance(style[key], str) or not re.fullmatch(pattern, style[key])
             ):

@@ -2,7 +2,7 @@
 
 [返回使用说明](../README.md) · [备忘录](#决策备忘录) · [讲义与换版](#同稿换版) · [字体与提示块](#字体与提示块选型) · [试卷](#试题与答案分开) · [引文](#带引用的短稿)
 
-下列预览来自本仓库原稿的实际 PDF 页面。点击图片查看大图。命令从仓库根目录运行，字号与换行会随机器字体有所变化。所有样例仅演示写法和排版。
+下列预览来自本仓库原稿的实际 PDF 页面。点击图片查看大图。命令从 skills/doc-typeset 目录运行，字号与换行会随机器字体有所变化。所有样例仅演示写法和排版。
 
 ## 决策备忘录
 
@@ -48,10 +48,10 @@ uv run scripts/build_doc.py examples/lesson.md --template out/seminar.docx --pre
 > **检查每一步是否有进展。** 已经确认 $a[m]$ 太小，就可以排除它。令 $l=m+1$，区间长度 $r-l$ 才会严格减小。
 ```
 
-通过 `--callout-style`（或在 YAML 中写 `callout_style:`）即可在 5 种印刷风格间切换；默认采用 `surface`（无框暖纸底纹 + `◆` 微符号）：
+通过 `--callout-style`（或在 YAML 中写 `callout_style:`）可以明确覆盖文体默认值。默认按文体选择 `plain`（论文无框直排）、`surface`（讲义浅底）、`lead`（商务结论）：
 
 ```bash
-# 切换提示块风格：surface（默认）| hanging | rule | frame | leftbar
+# 切换提示块风格：plain（论文）| lead（简报）| surface（讲义）| hanging | rule | frame | leftbar
 uv run scripts/build_doc.py examples/lesson.md --format pdf --callout-style hanging -o out/lesson-hanging
 uv run scripts/build_doc.py examples/lesson.md --format pdf --callout-style rule -o out/lesson-rule
 
@@ -112,3 +112,18 @@ uv run scripts/build_doc.py examples/reading_note.md --bibliography examples/sam
 
 - [技术方案](../examples/tech_proposal.md)演示指标表、代码和迁移步骤。案例数字仅供演示。
 - [学术报告](../examples/academic_report.md)演示封面、摘要、目录、表题脚注与手写编号文献。需按真实材料重新核实每条引文。
+
+## 同一份数据，两种写作任务
+
+[研究短文](../examples/field_study.md)侧重样本和推断边界。[审批简报](../examples/approval.md)先写申请金额，再分列用时、错单、人工三项条件。[运营简报](../examples/brief.md)另用服务台数据演示按业务渠道汇报。以下三张图均由 Microsoft Word 导出。
+
+| 研究短文 | 校刊模板套版 | 审批简报 |
+|---|---|---|
+| ![默认论文](previews/field_study.png) | ![模板右对齐来源](previews/journal.png) | ![一页审批](previews/approval.png) |
+
+校刊示例将表题左对齐、来源靠右，保留正文两字缩进。可直接使用[保存的校刊版式](../examples/journal.json)重现。
+
+```bash
+uv run scripts/build_doc.py examples/field_study.md --template examples/journal.json -o out/journal
+uv run scripts/build_doc.py examples/brief.md -o out/monthly
+```

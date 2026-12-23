@@ -15,6 +15,7 @@ from pathlib import Path
 
 from deck import NS, atomic, catalog, index, related, relationships, write_json
 from PIL import Image, ImageDraw
+from template_text import fixed_text
 
 
 def extract_template(
@@ -36,6 +37,9 @@ def extract_template(
         names = z.namelist()
         wh, pages = index(z, allow_empty=True)
         info.update(size_inches=list(wh), slides=len(pages), order=pages, masters=catalog(z))
+        for master in info["masters"]:
+            for item in (master,*master["layouts"]):
+                item["fixed_text"]=[dict(text=label,shape=name) for label,_,name in fixed_text(ET.fromstring(z.read(item["part"])))]
         for page in pages:
             part = page["part"]
             page["layout"] = related(z, part, "slideLayout")

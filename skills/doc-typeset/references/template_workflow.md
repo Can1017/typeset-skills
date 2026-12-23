@@ -19,7 +19,7 @@ uv run scripts/build_doc.py draft.md --template @课程 -o result
 - 仅提取格式。原文、外部关系、页眉文字、签名和校徽不会复制。表格、提示框与独立封面使用内置布局。已识别属性优先，缺项回退预设。Word 与 Typst 的字体替代、行距及分页可能不同。需要跟随 Word 分页时用 `--pdf-engine libreoffice`，详见主说明。
 - `@名称` 默认对应 `~/.config/cn-doc-typeset/templates/名称.json`，可设置环境变量 `CN_DOC_TEMPLATE_DIR`。保存不覆盖已有文件。JSON 也可以独立于版式库分享，检查字体授权与机器可用性。
 
-下面是一份可直接使用的最小配置。页面以毫米计，字号与首行缩进以磅计。颜色为六位十六进制。角色有 title、subtitle、body、h1、h2、h3。可设置 font、pt、bold、color。段前与段后用 before、after 表示，单位为磅。Word 还可设置 align、indent 与 line。提取 Word 范文时，行距数值和规则作为一组选择。Typst 按磅值或字号估算正文基线间距。
+下面是一份可直接使用的最小配置。页面以毫米计，字号与首行缩进以磅计。颜色为六位十六进制。角色有 title、subtitle、body、h1、h2、h3、caption、figure_caption、source_note。可设置 font、latin_font、pt、bold、color。段前与段后用 before、after 表示，单位为磅。Word 还可设置 align、indent 与 line。提取 Word 范文时，行距数值和规则作为一组选择。Typst 按磅值或字号估算正文基线间距。
 
 | Word 行距 | JSON 中的正文设置 |
 |---|---|
@@ -64,3 +64,20 @@ uv run scripts/fill_docx.py 课程报告模板.docx --data examples/master-data.
 只有正文时可省略 `--data`。正文不带 YAML。支持普通段落、加粗与斜体、模板中已有对应样式的标题、简单表格和可编辑公式。表格自动宽度按版心展开。保持模板已有的图像、分节和编号定义，生成标题使用模板标题样式，不能推断手写编号规则。新正文的图片、链接、列表、代码块、脚注和文献键等暂不支持。遇到这类输入会停止，可改用普通构建和 `--deep-template`。
 
 此路径会保留模板原有文字、批注、属性和外部关系。只使用可信空白模板。提交前确认原有姓名、批注、旧目录和文本框溢出情况。只想借用版式或拿到别人的范文时，用 `--template` 提取格式。
+
+## Word 模板角色映射
+
+Word 中的自定义一级至三级大纲级别可以自动识别。模板用了自定义名称或有多个候选样式时，把需要覆盖的角色写入 JSON。只需列出需要指定的项。用样式名或样式 ID 均可，匹配不到、重名或重复占用同一样式时停止。
+
+```json
+{"title":"校刊主标题","body":"校刊正文","h1":"篇内标题","caption":"表格说明","source_note":"材料出处"}
+```
+
+```bash
+uv run scripts/build_doc.py examples/field_study.md --template 校刊模板.docx --style-map roles.json --save-layout out/journal.json -o out/article
+uv run scripts/build_doc.py examples/field_study.md --template out/journal.json -o out/reuse
+```
+
+正文、表题、图题与来源可分别指定。中文与西文字体分别使用 `font` 和 `latin_font`，按字符设置的首行缩进换算成磅。`--indent` 显式覆盖模板正文缩进。来源行默认左对齐、缩进为零，指定来源样式时按模板执行。文本 PDF 只能估计部分样式与对齐，需复核。页眉、封面和表格细节仍需 `--deep-template`，保留原版标志和签章区域请用可信的空白表单与 `fill_docx.py`。
+
+论文和考试预设中，提醒标记转换为正文，不会生成装饰性标签或框。讲义和教程保留浅底文字标签。显式指定 `--callout-style` 时以此为准。若标记本身承担安全警示含义，应在原句中写出警告或选择保留标签。

@@ -44,7 +44,7 @@ def extract_details(read, names, body, sections, resolve, roles, styles):
         clean = {
             k: v
             for k, v in info.items()
-            if k in ("font", "pt", "align", "bold", "color", "before", "after")
+            if k in ("font","latin_font", "pt", "align", "bold", "color", "before", "after")
         }
         if clean:
             details[key] = clean
@@ -180,7 +180,7 @@ def apply_details(doc, data, cover):
                 setattr(p.paragraph_format, "space_" + attr, Pt(info[attr]))
         for r in p.runs:
             if "font" in info:
-                r.font.name = info["font"]
+                r.font.name = info.get("latin_font",info["font"])
                 r._r.get_or_add_rPr().rFonts.set(qn("w:eastAsia"), info["font"])
             if "pt" in info:
                 r.font.size = Pt(info["pt"])

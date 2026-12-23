@@ -118,7 +118,7 @@ ADMONITION_META = {
     "CAUTION": ("警示", 'rgb("#8B2635")', 'rgb("#FAF2F3")', "8B2635", "FAF2F3"),
 }
 
-CALLOUT_STYLES = ("surface", "hanging", "rule", "frame", "leftbar")
+CALLOUT_STYLES = ("plain", "lead", "surface", "hanging", "rule", "frame", "leftbar")
 
 # Genre presets following authoritative publishing standards:
 #   - academic: GB/T 7713.1 & university thesis / formal research report (pure black, 2em CJK indent, TOC)
@@ -128,6 +128,7 @@ CALLOUT_STYLES = ("surface", "hanging", "rule", "frame", "leftbar")
 #   - memo:     short report / project memo / cheat sheet (slate, 2em indent, no cover/TOC)
 PRESETS: Dict[str, Dict[str, object]] = {
     "academic": {
+        "callout_style": "plain",
         "mode": "academic",
         "theme": "black",
         "font_pack": "classic",
@@ -161,6 +162,7 @@ PRESETS: Dict[str, Dict[str, object]] = {
         "header": True,
     },
     "exam": {
+        "callout_style": "plain",
         "mode": "doc",
         "theme": "black",
         "font_pack": "classic",
@@ -184,6 +186,9 @@ PRESETS: Dict[str, Dict[str, object]] = {
     },
 }
 
+PRESETS["brief"] = {**PRESETS["memo"], "indent": "0pt", "header": False, "callout_style": "lead"}
+PRESETS["decision"] = {**PRESETS["brief"], "callout_style": "lead"}
+
 
 def resolve_options(
     meta: Dict[str, str],
@@ -205,6 +210,10 @@ def resolve_options(
 ) -> Dict[str, object]:
     """Resolve effective typography options with clear precedence: CLI > YAML > Preset > Smart Auto."""
     eff_preset = (preset_opt if preset_opt != "auto" else meta.get("preset", "auto")).strip().lower()
+    if eff_preset=="auto" and re.search(r"决策简报|审批简报|立项申请|审批备忘录",doc_title):
+        eff_preset="decision"
+    elif eff_preset=="auto" and re.search(r"运营简报|商务简报|项目周报|月度简报",doc_title):
+        eff_preset="brief"
     pdef = PRESETS.get(eff_preset, {})
 
     # mode
@@ -240,7 +249,7 @@ def resolve_options(
     if eff_font_pack not in FONT_PACKS:
         raise ValueError(f"无效的字体方案 `{eff_font_pack}`，可选: {', '.join(FONT_PACKS)}")
 
-    # callout_style (default: surface = borderless warm tinted paper + diamond glyph)
+    # Direct choices take priority over the genre defaults.
     fm_cs = meta.get("callout_style", meta.get("callout-style", "")).strip().lower()
     if callout_style_opt != "auto":
         eff_callout_style = callout_style_opt
@@ -248,12 +257,14 @@ def resolve_options(
         eff_callout_style = fm_cs
     elif pdef.get("callout_style"):
         eff_callout_style = str(pdef["callout_style"])
+    elif eff_mode == "academic" and eff_preset != "notes":
+        eff_callout_style = "plain"
     else:
         eff_callout_style = "surface"
     if eff_callout_style not in CALLOUT_STYLES:
         raise ValueError(f"无效的提示块样式 `{eff_callout_style}`，可选: {', '.join(CALLOUT_STYLES)}")
 
-    # indent (default 2em = 2 Chinese characters across all presets unless explicitly overridden)
+    # Body indentation is independent of source lines, headings and captions.
     fm_indent = meta.get("indent")
     if indent_opt != "auto":
         raw_ind = indent_opt
@@ -536,11 +547,11 @@ def typ_literal(text):
     return "#" + json.dumps(text, ensure_ascii=False)
 
 
-def preprocess_admonitions_md(md_text: str) -> str:
+def preprocess_admonitions_md(md_text: str, style="surface") -> str:
     """
     Convert GitHub-style alerts (> [!NOTE] / > [!TIP] / > [!WARNING] / > [!IMPORTANT] / > [!CAUTION])
     into Pandoc-friendly marker paragraphs inside blockquotes so both Typst and Word can style them
-    with a clean 2pt colored left accent bar (without heavy textbook shaded boxes).
+    according to the genre. Plain mode retains the full body without the marker.
     Also converts standalone `<!-- pagebreak -->` or `\\newpage` markers into a cross-format token.
     """
     lines = md_text.splitlines(keepends=True)
@@ -569,7 +580,10 @@ def preprocess_admonitions_md(md_text: str) -> str:
                 body_lines.append(cleaned)
                 i += 1
             body = "".join(body_lines).strip()
-            out.append(f"\n> ADMONITIONTAG{kind} {body}\n")
+            if style=="plain":
+                out.append(f"\n{body}\n\n")
+            else:
+                out.append(f"\n> ADMONITIONTAG{kind} {body}\n")
         else:
             out.append(lines[i])
             i += 1
@@ -611,6 +625,8 @@ def style_typst_admonitions(
             kind, ("注", 'rgb("#475569")', 'rgb("#F5F4F0")', "475569", "F5F4F0")
         )
         brk = "true" if len(body) > 450 else "false"
+        if callout_style == "lead":
+            return f'#block(width: 100%, above: 6pt, below: 10pt)[#set par(first-line-indent: 0pt, justify: false)\n{body}]'
         if callout_style == "hanging":
             return (
                 f'#block(breakable: {brk}, above: 13pt, below: 13pt, width: 100%, '
@@ -654,13 +670,13 @@ def style_typst_admonitions(
                 f'#text(font: {heading_fonts}, weight: "bold", size: 11pt, fill: {color})[{label}：]'
                 f'#text(font: {quote_fonts}, size: 11pt, fill: rgb("#1F2937"))[{body}]]'
             )
-        # Default: "surface" — borderless low-saturation warm tinted paper + diamond micro-glyph
+        # Default: "surface" — tinted paper with a concise, typographic label
         return (
             f'#block(breakable: {brk}, above: 13pt, below: 13pt, width: 100%, '
             f'fill: {bg_color}, radius: 3pt, '
             f'inset: (x: 13pt, y: 10pt))['
             f'#set par(first-line-indent: 0pt, leading: 1.24em, spacing: 0.95em, justify: true)\n'
-            f'#text(font: {heading_fonts}, weight: "bold", size: 10.6pt, fill: {color})[◆ {label}]'
+            f'#text(font: {heading_fonts}, weight: "bold", size: 10.6pt, fill: {color})[{label}]'
             f'#h(0.65em)#text(font: {quote_fonts}, size: 11pt, fill: rgb("#1F2937"))[{body}]]'
         )
 
@@ -1054,7 +1070,14 @@ def build_pdf(
     if "indent" in body_style:
         first_indent = str(body_style["indent"])+"pt"
     justify = "true" if body_style.get("align","both")=="both" else "false"
-    title_align = profile.get("title",{}).get("align","center")
+    business=eff_preset in ("brief","decision")
+    if business:
+        accent='rgb("#135548")' if eff_preset=="decision" else 'rgb("#173B61")'
+        heading_gaps=[(15,7),(12,6),(10,5)]
+        if eff_theme=="black":accent="black"
+        if "line" not in body_style: leading="0.95em"
+        if not ({"before","after"} & body_style.keys()):par_spacing="1.24em"
+    title_align = profile.get("title",{}).get("align","left" if business else "center")
     if title_align == "both":
         title_align = "left"
 
@@ -1064,7 +1087,7 @@ def build_pdf(
         from layout_template import typ_text
         return typ_text(profile[role], faces, size, weight, color)
 
-    preprocessed_md = preprocess_admonitions_md(md_text)
+    preprocessed_md = preprocess_admonitions_md(md_text, eff_callout_style)
 
     with tempfile.TemporaryDirectory() as folder:
         prep_md_path = Path(folder) / "prep.md"
@@ -1075,6 +1098,7 @@ def build_pdf(
             str(prep_md_path),
             "--from=markdown+tex_math_dollars+footnotes+pipe_tables+implicit_figures+fenced_code_blocks+link_attributes",
             "--to=typst",
+            "--lua-filter", str(Path(__file__).with_name("paragraphs.lua")),
             *(["--lua-filter", str(Path(__file__).with_name("crossrefs.lua"))] if crossrefs else []),
             *citation_args,
             "--wrap=none",
@@ -1149,6 +1173,10 @@ def build_pdf(
             main_typ, flags=re.M,
         )
 
+    def role_align(role,default):
+        setting=profile.get(role,{}).get("align",default)
+        return "left" if setting=="both" else setting
+
     # Numbered table captions: ONLY match lines directly preceding a #figure( table block
     # (prevents normal prose sentences like "表 1 汇总了..." from ever being styled as captions!)
     def _wrap_table_caption(m: re.Match) -> str:
@@ -1157,8 +1185,7 @@ def build_pdf(
         return (
             f'#block(sticky: true, above: 16pt, below: 8pt, width: 100%)'
             f'[#set par(first-line-indent: 0pt, justify: false)\n'
-            f'#align(center)[#text(font: {heading_fonts}, '
-            f'weight: "bold", size: 10.5pt, fill: {accent})[{inner}]]]{trailing}'
+            f'#align({role_align("caption","center")})[#text({text_format("caption",heading_fonts,"10.5pt","bold",accent)})[{inner}]]]{trailing}'
         )
 
     main_typ = re.sub(
@@ -1168,14 +1195,7 @@ def build_pdf(
         flags=re.M,
     )
 
-    # Table notes ("注：..." / "Note: ...")
-    main_typ = re.sub(
-        r"^((?:注[：:]|Note:\s*).+)$",
-        r'#block(above: -6pt, below: 12pt, width: 100%)[#set par(first-line-indent: 0pt, leading: 0.9em, justify: true)\n#text(size: 9.5pt, fill: rgb("#222222"))[\1]]',
-        main_typ,
-        flags=re.M,
-    )
-
+    # Source / note paragraphs are tagged in the Pandoc AST before Typst serialization.
     usable_mm = (page["width"] - page["left"] - page["right"]) if page else 210 - 2 * margin_lr
     main_typ = format_typst_tables(main_typ, accent_color=accent, width_pt=usable_mm * 72 / 25.4)
 
@@ -1379,6 +1399,12 @@ def build_pdf(
 {main_typ}
 """
 
+    source_style=profile.get("source_note",{})
+    source_align=source_style.get("align","left")
+    if source_align=="both":source_align="left"
+    source_color='rgb("#465666")' if eff_theme!="black" else 'black'
+    quote_fill="none" if eff_callout_style=="plain" else 'rgb("#F7F5F0")'
+    quote_ink="black" if eff_callout_style=="plain" else 'rgb("#2C313A")'
     full_typ = f"""
 #set document(title: "{escape_typst_str(doc_title)}")
 
@@ -1395,8 +1421,14 @@ def build_pdf(
   first-line-indent: (amount: {first_indent}, all: true),
 )
 
+#let tsSource(body) = block(width: 100%, above: {source_style.get("before",5)}pt, below: {source_style.get("after",6)}pt)[
+  #set par(first-line-indent: {source_style.get("indent",0)}pt, justify: false, leading: 0.8em)
+  #align({source_align})[#text({text_format("source_note",body_fonts,"10pt","regular",source_color)})[#body]]
+]
+
 // Headings: authoritative stepped hierarchy (H1 > H2 > H3 > body paragraph) with strong Law of Proximity
 #show heading.where(level: 1): it => {{
+  set align({role_align("h1","left")})
   set text({text_format("h1", heading_fonts, "16pt", "bold", accent)})
   set par(first-line-indent: 0pt, justify: false, leading: 1.05em)
   block(above: {profile.get("h1",{}).get("before",heading_gaps[0][0])}pt, below: {profile.get("h1",{}).get("after",heading_gaps[0][1])}pt, sticky: true, width: 100%)[
@@ -1405,6 +1437,7 @@ def build_pdf(
 }}
 
 #show heading.where(level: 2): it => {{
+  set align({role_align("h2","left")})
   set text({text_format("h2", heading_fonts, "14pt", "bold", accent)})
   set par(first-line-indent: 0pt, justify: false, leading: 1.05em)
   block(above: {profile.get("h2",{}).get("before",heading_gaps[1][0])}pt, below: {profile.get("h2",{}).get("after",heading_gaps[1][1])}pt, sticky: true, width: 100%)[
@@ -1413,6 +1446,7 @@ def build_pdf(
 }}
 
 #show heading.where(level: 3): it => {{
+  set align({role_align("h3","left")})
   set text({text_format("h3", heading_fonts, "12.5pt", "bold", accent)})
   set par(first-line-indent: 0pt, justify: false, leading: 1.05em)
   block(above: {profile.get("h3",{}).get("before",heading_gaps[2][0])}pt, below: {profile.get("h3",{}).get("after",heading_gaps[2][1])}pt, sticky: true, width: 100%)[
@@ -1455,7 +1489,7 @@ def build_pdf(
     #align(center)[#box(height: auto)[#it.body]]
     #if it.caption != none [
       #v(7pt)
-      #align(center)[#text(font: {heading_fonts}, size: 10.5pt, weight: "bold", fill: black)[#it.caption.body]]
+      #align({role_align("figure_caption","center")})[#text({text_format("figure_caption",heading_fonts,"10.5pt","bold","black")})[#it.caption.body]]
     ]
   ]
 }}
@@ -1478,12 +1512,12 @@ def build_pdf(
 // Editorial Blockquotes (borderless warm paper tint, editorial quote typeface)
 #show quote.where(block: true): it => {{
   set par(first-line-indent: 0pt, leading: 1.22em, justify: true)
-  set text(font: {quote_fonts}, size: 11pt, fill: rgb("#2C313A"))
+  set text(font: {quote_fonts}, size: 11pt, fill: {quote_ink})
   block(
     above: 12pt,
     below: 12pt,
     width: 100%,
-    fill: rgb("#F7F5F0"),
+    fill: {quote_fill},
     radius: 3pt,
     inset: (x: 14pt, y: 9pt),
   )[#it.body]
@@ -1642,8 +1676,10 @@ def build_docx(
     body_pt = (layout or {}).get("body", {}).get("pt", 12)
     indent_pt = float(indent[:-2]) * {"pt": 1, "em": body_pt, "mm": 72/25.4, "cm": 72/2.54, "in": 72}[unit]
 
+    business = opts["preset"] in ("brief","decision")
     BLACK = "000000"
     ACCENT = "1E3A5F" if eff_theme == "slate" else BLACK
+    if business and eff_theme!="black": ACCENT="135548" if opts["preset"]=="decision" else "173B61"
     GRAY_HDR = "333333"
     GRAY_RULE = "94A3B8"
     CODE_BG = "FAFAFA"
@@ -1760,7 +1796,7 @@ def build_docx(
             p._p.append(r)
 
     pandoc_bin = find_pandoc()
-    preprocessed_md = preprocess_admonitions_md(md_text)
+    preprocessed_md = preprocess_admonitions_md(md_text, eff_callout_style)
     with tempfile.TemporaryDirectory() as folder:
         prep_md_path = Path(folder) / "prep.md"
         prep_md_path.write_text(preprocessed_md, encoding="utf-8")
@@ -1826,7 +1862,7 @@ def build_docx(
             e.getparent().remove(e)
         return u
 
-    compact_notes = opts["preset"] in ("notes", "memo")
+    compact_notes = opts["preset"] in ("notes", "memo") or business or (opts["preset"]=="academic" and not layout)
     para_after_pt = 4 if indent_pt > 0 else 8
     for nm in ["Normal", "Body Text", "First Paragraph", "Compact"]:
         if nm in d.styles or nm in ("Normal", "Body Text", "First Paragraph"):
@@ -1838,7 +1874,7 @@ def build_docx(
             for ind in u.element.xpath("./w:pPr/w:ind"):
                 ind.attrib.pop(qn("w:firstLineChars"), None)
             if compact_notes:
-                u.paragraph_format.line_spacing = Pt(21)
+                u.paragraph_format.line_spacing = Pt(22 if opts["preset"]=="academic" else 21)
                 u.paragraph_format.line_spacing_rule = LS.AT_LEAST
 
     cfg_style("Title", 22, fixed_line=32, before=12, after=8, ch=CH_HEAD, bold=True, color=ACCENT)
@@ -1859,6 +1895,19 @@ def build_docx(
             en_code = m_cf.group(1) if m_cf else "Menlo"
         cfg_style("Source Code", 8.6, fixed_line=13.0, before=0, after=0, ch=CH_HEAD, en=en_code, color=BLACK)
 
+    source_style=cfg_style("Source Attribution",10,line_mult=1.15,before=5,after=6,color=BLACK if eff_theme=="black" else "465666")
+    source_style.paragraph_format.first_line_indent=Pt(0)
+    source_style.paragraph_format.alignment=A.LEFT
+    if business:
+        for nm in ("Normal","Body Text","First Paragraph","Compact"):
+            if nm in d.styles:
+                pf=d.styles[nm].paragraph_format
+                pf.line_spacing=Pt(19)
+                pf.line_spacing_rule=LS.AT_LEAST
+                pf.space_after=Pt(5)
+                pf.alignment=A.LEFT
+        cfg_style("Heading 1",14,fixed_line=22,before=12,after=5,ch=CH_HEAD,bold=True,color=ACCENT)
+        cfg_style("Subtitle",11,fixed_line=17,after=8,ch=CH_BODY,color=GRAY_HDR)
     headings_for_toc: List[Tuple[int, str, str]] = []
     first_h1 = None
     bm_id = max([99] + [int(n.get(qn("w:id"))) for n in d.element.xpath("//w:bookmarkStart")]) + 1
@@ -1896,7 +1945,7 @@ def build_docx(
     for p in list(d.paragraphs[:8]):
         txt = p.text.strip()
         if p.style.name in ("Title", "Subtitle", "Author", "Date"):
-            p.alignment = A.CENTER
+            p.alignment = A.LEFT if business else A.CENTER
             p.paragraph_format.first_line_indent = Pt(0)
             set_para_border(p)
         elif has_abstract and re.match(r"^摘[\s　]*要[：:]", txt):
@@ -2028,7 +2077,9 @@ def build_docx(
 
     def callout_prefix(kind):
         label = ADMONITION_META[kind][0]
-        return f"{label}：" if eff_callout_style == "leftbar" else f"◆ {label}  "
+        if eff_callout_style=="lead":
+            return ""
+        return f"{label}：" if eff_callout_style == "leftbar" else f"{label}　"
 
     # Style body paragraphs
     in_refs = False
@@ -2062,6 +2113,10 @@ def build_docx(
             pf.space_before = Pt(9)
             pf.space_after = Pt(9)
             ppr_a = p._p.get_or_add_pPr()
+            if eff_callout_style=="lead":
+                pf.left_indent=pf.right_indent=Pt(0)
+                p.alignment=A.LEFT
+                continue
             if eff_callout_style == "leftbar":
                 word_layout.insert_property(ppr_a, new_el("shd", val="clear", color="auto", fill=fill_hex))
                 set_para_border(p, left={"sz": 20, "space": 10, "color": hex_col})
@@ -2143,7 +2198,17 @@ def build_docx(
                         aext.set("cx", str(new_cx))
                         aext.set("cy", str(new_cy))
             continue
-        if sn == "Image Caption" or re.match(r"^(?:图\s*\d+|Figure\s+\d+)", txt):
+        if p._p.xpath('./w:pPr/w:pStyle[@w:val="SourceCode"]'):
+            sn = "Source Code"
+        if sn in ("Normal","Body Text","First Paragraph","Compact") and not p._p.xpath('./w:pPr/w:numPr | ./w:r[1]/w:rPr/w:rStyle[@w:val="VerbatimChar"]') and re.match(
+            r"^(?:数据来源|资料来源|图片来源|图源|资料出处|来源|出处|示例说明|注|表注|图注|sources?|note)(?:[：:]|[　 \t])", txt, re.I
+        ):
+            p.style="Source Attribution"
+            pf.first_line_indent=None
+            p.alignment=None
+            continue
+        previous=p._p.getprevious()
+        if sn == "Image Caption" or (previous is not None and previous.find(".//" + qn("w:drawing")) is not None and re.match(r"^(?:图\s*\d+|Figure\s+\d+)", txt)):
             p.style = "Image Caption"
             p.alignment = A.CENTER
             pf.first_line_indent = Pt(0)
@@ -2198,6 +2263,8 @@ def build_docx(
                 cell.width = Mm(widths[j])
                 cell.vertical_alignment = VA.CENTER
                 set_cell_margins(cell)
+                if business and i==0 and not layout:
+                    word_layout.insert_property(cell._tc.get_or_add_tcPr(),new_el("shd",fill=ACCENT,val="clear"))
                 top_b = {"sz": 12, "color": ACCENT} if i == 0 else None
                 bot_b = {"sz": 6, "color": ACCENT} if i == 0 else ({"sz": 12, "color": ACCENT} if i == nrows - 1 else None)
                 set_cell_borders(cell, top=top_b, bottom=bot_b)
@@ -2208,7 +2275,7 @@ def build_docx(
                     p.paragraph_format.first_line_indent = Pt(0)
                     for r in p.runs:
                         set_font(r, 9.8, ch=CH_HEAD if i == 0 else CH_BODY,
-                                 bold=(i == 0 or bool(r.bold)), color=ACCENT if i == 0 else BLACK)
+                                 bold=(i == 0 or bool(r.bold)), color=("FFFFFF" if business and not layout else ACCENT) if i == 0 else BLACK)
 
     if opts["cover"]:
         word_layout.cover(d, doc_title, meta.get("org") or meta.get("organization") or meta.get("course"))
@@ -2273,26 +2340,27 @@ def main():
     ap.add_argument("input", nargs="?", help="输入 Markdown 文件路径")
     ap.add_argument("-o", "--output", help="输出文件路径（不含扩展名或含 .pdf/.docx；默认同目录同名）")
     ap.add_argument("--format", choices=("pdf", "docx", "both"), default="both", help="导出格式（默认 both）")
-    ap.add_argument("--preset", choices=("auto", "academic", "tech", "notes", "exam", "memo"), default="auto",
-                    help="文档类别预设（academic 论文 / tech 技术方案 / notes 课程讲义 / exam 试卷 / memo 备忘）")
+    ap.add_argument("--preset", choices=("auto", *PRESETS), default="auto",
+                    help="文档类别预设（academic 论文 / tech 技术方案 / notes 课程讲义 / exam 试卷 / memo 备忘 / brief 商务简报 / decision 审批简报）")
     ap.add_argument("--mode", choices=("auto", "doc", "academic"), default="auto",
                     help="文档模式：auto（有摘要自动启用论文模式，否则通用文档）、doc、academic")
     ap.add_argument("--toc", choices=("auto", "on", "off"), default="auto", help="是否生成可点击目录（默认 auto）")
     ap.add_argument("--cover", choices=("auto", "on", "off"), default="auto", help="是否生成独立封面页（默认 off，支持 YAML cover: true）")
     ap.add_argument("--numbering", choices=("auto", "on", "off"), default="auto", help="是否自动生成多级章节编号（默认 off，支持 YAML numbering: true）")
     ap.add_argument("--highlight", choices=("auto", "on", "off"), default="auto", help="代码块语法高亮（默认 slate 开启、black 关闭）")
-    ap.add_argument("--indent", default="auto", help="段落首行缩进：auto（默认中文 2em，tech 预设 0pt）、2em、0pt/off")
+    ap.add_argument("--indent", default="auto", help="段落首行缩进：auto（默认中文 2em，商务简报 0pt）、2em、0pt/off")
     ap.add_argument("--header", choices=("auto", "on", "off"), default="auto", help="是否显示页眉（默认 auto）")
     ap.add_argument("--theme", choices=("auto", "black", "slate"), default="auto", help="配色主题：auto、black（纯黑经典）或 slate（深灰蓝科技）")
     ap.add_argument("--font-pack", choices=("auto", "classic", "editorial", "modern", "book", "wenkai"), default="auto",
                     help="字体方案：auto（随预设）、classic（经典国标）、editorial（思源宋+思源黑）、modern（全思源黑）、book（典雅全衬线）、wenkai（霞鹜文楷笔记）")
-    ap.add_argument("--callout-style", choices=("auto", "surface", "hanging", "rule", "frame", "leftbar"), default="auto",
-                    help="提示块样式：auto（默认 surface 无框暖纸底纹+微符号）、surface、hanging、rule、frame、leftbar")
+    ap.add_argument("--callout-style", choices=("auto", *CALLOUT_STYLES), default="auto",
+                    help="提示块样式：auto 按文体选择、plain、lead、surface、hanging、rule、frame、leftbar")
     ap.add_argument("--margin-tb", type=float, default=28.0, help="上下页边距 mm（默认 28）")
     ap.add_argument("--margin-lr", type=float, default=30.0, help="左右页边距 mm（默认 30）")
     ap.add_argument("--bibliography", type=Path, help="使用本地 BibTeX、BibLaTeX 或 CSL JSON 文献库解析 [@key]")
     ap.add_argument("--csl", type=Path, help="与 --bibliography 一起使用的本地 CSL 引用样式")
     ap.add_argument("--template", type=Path, help="提取并应用版式（.docx/.dotx/文本型 .pdf/.json/@名称）")
+    ap.add_argument("--style-map",type=Path,help="Word 角色与段落样式名的 JSON 映射")
     ap.add_argument("--save-layout", metavar="@NAME",help="将 --template 提取的版式另存为 @名称 或 JSON 文件")
     ap.add_argument("--list-templates",action="store_true",help="列出本地版式库")
     ap.add_argument("--preview",type=Path,metavar="FILE.png",help="默认预览首页，不写正式文档")
@@ -2316,6 +2384,7 @@ def main():
         return
     if not args.input:
         ap.error("请指定 Markdown 原稿")
+    if args.style_map and not args.template:ap.error("--style-map 需要 --template")
     if args.save_layout and not args.template:
         ap.error("保存版式需要 --template")
     if args.preview and (args.preview.suffix.lower()!=".png" or args.format=="docx"):
@@ -2366,7 +2435,7 @@ def main():
                 ap.error("参考模板与输出文件不能重名，请指定另一个 -o")
             if not ref.is_file():
                 ap.error(f"找不到参考模板 {ref}")
-            layout = extract(ref, deep=args.deep_template)
+            layout = extract(ref, deep=args.deep_template, style_map=json.loads(args.style_map.read_text(encoding="utf-8-sig")) if args.style_map else None)
             page = dict(width=210, height=297, left=args.margin_lr, right=args.margin_lr,
                         top=args.margin_tb, bottom=args.margin_tb)
             page.update(layout["page"])
@@ -2380,6 +2449,7 @@ def main():
     citation_args = []
     raw = in_md.read_text(encoding="utf-8")
     meta_early, _ = parse_frontmatter(raw)
+    explicit_indent=args.indent!="auto"
     if not args.no_config:
         cfg = load_typeset_config(in_md.parent, section="doc")
         for attr, cfg_key in (
@@ -2403,6 +2473,8 @@ def main():
                         setattr(args, attr, "on" if b else "off")
                 else:
                     setattr(args, attr, val)
+    if layout and explicit_indent and "body" in layout:
+        layout["body"].pop("indent",None)
     if layout and layout.get("word"):
         meta, body = parse_frontmatter(raw)
         for key in ("header","cover","numbering"):

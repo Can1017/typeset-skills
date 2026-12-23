@@ -9,13 +9,19 @@
 
 ---
 
+## 按文体和模板制作
+
+[研究短文、校刊范文与审批简报对照](skills/doc-typeset/docs/examples.md#同一份数据两种写作任务) · [Word 自定义样式](skills/doc-typeset/references/template_workflow.md#word-模板角色映射) · [PowerPoint 命名版式和模板映射](skills/ppt-typeset/references/workflows.md#从真实版式开始)
+
+![两分钟食堂试点汇报，使用关键指标、数据对照和结论三个命名版式](skills/ppt-typeset/docs/layouts.jpg)
+
 ## 实渲染效果一览
 
 ### `ppt-typeset` · 本机 Microsoft PowerPoint 实渲（多色板 · 三线表 · 原生图表 · `svg2pptx` 矢量编译）
 
 [![ppt-typeset 多色板与原生矢量实渲画廊](docs/previews/ppt_palettes_showcase.jpg)](docs/previews/ppt_palettes_showcase.jpg)
 
-### `doc-typeset` · Typst 印刷级 PDF & 同步 Word（5 套中文字体方案 · 5 种无框提示块）
+### `doc-typeset` · Typst 印刷级 PDF & 同步 Word（5 套中文字体方案 · 按文体设置提示段落）
 
 | 内置讲义版（`editorial` + `surface` 无框提示块） | 四种印刷级提示块实渲对比（`surface` / `hanging` / `rule` / `frame`） |
 |:---:|:---:|
@@ -26,7 +32,7 @@
 ## 为什么选择 `typeset-skills`
 
 - **专攻中文与中英双语硬核排错**：同步写入 OOXML `a:latin == a:ea` 与主题字体（`set_theme_fonts`），开启东亚避头尾断行（`eaLnBrk="1"`），自动检测渲染层中文行首/行尾标点（`CJK_LINE_PUNCT` / `--zh-lines`）与静默字体替换（`FONT_SUBSTITUTION`）。
-- **100% 原生可编辑，拒绝“生图式 PPT”与“不可改 HTML”**：原生 PowerPoint 图表与内嵌 Excel 工作簿、学术三线表、Office Math 公式，支持 `svg2pptx.py` 将规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状，支持 `.svg`/`.pdf`/`.webp` 300 DPI 自动光栅化。
+- **可编辑的演示文稿**：原生 PowerPoint 图表与内嵌 Excel 工作簿、学术三线表、Office Math 公式，支持 `svg2pptx.py` 将规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状，支持 `.svg`/`.pdf`/`.webp` 300 DPI 自动光栅化。
 - **真正面向多人协作与增量修改**：`revise.py` 原位改字/换图/改备注并逐字节校验未改页零漂移；`manage_slides.py` 支持调序、删页、克隆、清理孤立媒体与**多份 PPT 完整合稿**；`revise_docx.py` 支持写入及 `--inspect` 只读提取 Word 原生修订与批注锚点。
 - **一次配置，跨项目复用**：支持 `~/.config/typeset-skills/config.yaml` 与项目根目录 `.typeset.yaml`（`doc:` / `ppt:` 段）持久化默认色板、字体方案与预设；`ppt-typeset` 内置 6 套命名色板（`crimson` / `swiss_slate` / `deep_navy` / `forest_jade` / `warm_paper` / `charcoal_amber`），`doc-typeset` 支持本机 `mmdc` 自动 Mermaid 转图。
 

@@ -15,7 +15,7 @@ uv run scripts/build_doc.py examples/lesson.md \
 
 [![同一讲义的三版预览](../docs/previews/compare.png)](../docs/previews/compare.png)
 
-- 可混用 2 至 5 个字体方案（`classic`、`editorial`、`modern`、`book`、`wenkai`）、范文路径或 `@模板名`，以英文逗号分隔。模板序号对应命令中的位置。选中后使用 `--font-pack editorial` 或 `--template examples/seminar.json` 构建；提示块样式可另用 `--callout-style surface|hanging|rule|frame|leftbar`（默认 `surface` 无框暖纸底纹，Typst 与 Word 均差异化实现）或 YAML `callout_style:` 调整。YAML 单项字体覆盖中，`body_font`、`heading_font`、`code_font` 同时作用于 Typst 与 Word，`quote_font` 与 `math_font` 仅作用于 Typst。
+- 可混用 2 至 5 个字体方案（`classic`、`editorial`、`modern`、`book`、`wenkai`）、范文路径或 `@模板名`，以英文逗号分隔。模板序号对应命令中的位置。选中后使用 `--font-pack editorial` 或 `--template examples/seminar.json` 构建；提示块样式可另用 `--callout-style surface|hanging|rule|frame|leftbar`（默认按文体选 `plain`（论文）、`surface`（讲义）或 `lead`（简报）；其他可选 `hanging|rule|frame|leftbar`）或 YAML `callout_style:` 调整。YAML 单项字体覆盖中，`body_font`、`heading_font`、`code_font` 同时作用于 Typst 与 Word，`quote_font` 与 `math_font` 仅作用于 Typst。
 - 默认比较首页。有封面时可加 `--preview-page 3` 比较物理第 3 页，所有版本都必须有该页。对照图要求新文件名，不输出正式文档。
 - 对照图用 Typst 排版。Word 独有样式需另看 Word 预览。原稿自定义字体、系统字体替代都可能让差异变小。
 

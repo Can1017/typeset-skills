@@ -16,12 +16,14 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import ppt_kit as kit
+import slide_layouts as layouts_api
 from deck import guard, index, save_deck, write_json
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER as PH
 from pptx.util import Inches
 from sources import drafts
+from story import configure
 from structured import materialize, readable
 
 STYLES = ("academic", "business", "technical")
@@ -103,32 +105,7 @@ def template_deck(path):
     return prs
 
 
-def layout_at(prs, spec):
-    master, sep, layout = spec.partition(":")
-    m, n = (int(master), int(layout)) if sep else (1, int(master))
-    if min(m, n) < 1:
-        raise ValueError("Layout numbers start at 1")
-    return prs.slide_masters[m - 1].slide_layouts[n - 1]
-
-
-def choose_layout(prs, spec=None, *, asset=False):
-    if spec:
-        return layout_at(prs, spec)
-    candidates = []
-    for master in prs.slide_masters:
-        for layout in master.slide_layouts:
-            roles = {ph.placeholder_format.type for ph in layout.placeholders}
-            if roles & {PH.TITLE, PH.CENTER_TITLE} and roles & {PH.BODY, PH.OBJECT}:
-                count = sum(
-                    1 for ph in layout.placeholders if ph.placeholder_format.type in (PH.BODY, PH.OBJECT)
-                )
-                candidates.append((abs(count - (2 if asset else 1)), layout))
-    if candidates:
-        return min(candidates, key=lambda pair: pair[0])[1]
-    raise ValueError("No title/content layout. Use --layout with a title and body placeholder.")
-
-
-def inherit(prs, layout, item, has_asset):
+def inherit(prs, layout, item, slots):
     s = prs.slides.add_slide(layout)
     for ph in layout.placeholders:
         proto = prs.active_fields.get((layout.part.partname, ph.placeholder_format.idx))
@@ -136,26 +113,20 @@ def inherit(prs, layout, item, has_asset):
             clone = deepcopy(proto)
             clone.xpath(".//p:cNvPr")[0].set("id", str(s.shapes._next_shape_id))
             s.shapes._spTree.insert_element_before(clone, "p:extLst")
-    title = s.shapes.title
-    bodies = [
-        ph for ph in s.placeholders if ph.placeholder_format.type in (PH.BODY, PH.OBJECT, PH.SUBTITLE)
-    ]
-    if title is None or not bodies:
-        raise ValueError("Select a layout with title and text placeholders")
-    title.text = item["title"]
-    body = bodies[0]
-    x, y, w, h = [int(t) / 914400 for t in (body.left, body.top, body.width, body.height)]
-    if has_asset:
-        if len(bodies) > 1:
-            ref = bodies[1]
-            x, y, w, h = [int(t) / 914400 for t in (ref.left, ref.top, ref.width, ref.height)]
-        elif item["body"]:
-            # A partial a:xfrm zeros the remaining axes in PowerPoint.
-            body.left, body.top, body.width, body.height = map(Inches, (x, y, w * 0.52, h))
-            x += w * 0.56
-            w *= 0.44
-    body.text = "\n".join(item["body"])
-    return s, (x, y, w, h)
+    if layout.name in layouts_api.NAMES.values() and not slots:
+        names = {p.name for p in layout.placeholders}
+        if {"章节", "出处", "页码", "页标题"} <= names and (
+            layout.name != "关键指标" or "metrics" in item
+        ):
+            return s, layouts_api.fill_generated(
+                s,
+                item,
+                next(k for k, v in layouts_api.NAMES.items() if v == layout.name),
+                len(prs.slides),
+                prs.planned_count,
+                wrap_prose,
+            )
+    return s, layouts_api.fill_external(s, item, slots)
 
 
 def wrap_prose(text, width, size):
@@ -185,67 +156,7 @@ def wrap_prose(text, width, size):
     return "\n".join(lines + [text])
 
 
-def compose(prs, item, num, total, style, has_asset, palette_name="crimson"):
-    pal = kit.get_palette(palette_name)
-    s = prs.slides.add_slide(prs.slide_layouts[6])
-    accent = pal[dict(academic="primary", business="slate", technical="jade")[style]]
-    if style == "academic":
-        kit.add_chrome(
-            s, "资料摘录", item["title"], f"{num:02d} / {total:02d}", item["source"], primary=pal["primary"]
-        )
-        y = 1.65
-    elif style == "business":
-        kit.add_textbox(s, 0.72, 0.48, 11.8, 0.83, item["title"], 32, pal["slate"], True)
-        kit.add_rule(s, 0.75, 1.45, 11.8, 0.03, accent)
-        y = 1.98
-    else:
-        kit.add_textbox(s, 0.75, 0.52, 0.95, 0.65, f"{num:02d}", 26, accent, True, "num")
-        kit.add_textbox(s, 1.75, 0.50, 10.8, 0.80, item["title"], 28, pal["dark"], True)
-        y = 1.7
-    if style != "academic":
-        kit.add_textbox(s, 0.72, 6.9, 11.8, 0.32, item["source"], 11, pal["muted"])
-    width = 6.08 if has_asset else 11.8
-    reading = item.get("mode") == "reading"
-    size = (16 if reading else 18) if has_asset else (19 if reading else 23)
-    if style == "business" and has_asset:
-        x = 6.48
-        asset = (0.72, y, 5.35, 6.47 - y)
-    else:
-        x = 0.72
-        asset = (7.18, y, 5.40, 6.47 - y)
-    if not item["body"]:
-        asset = (0.72, y, 11.8, 6.47 - y)
-    if has_asset and "code" in item:
-        asset = (6.36, y, 6.2, 6.47 - y)
-        x, width, size = 0.72, 5.21, 17
-    if has_asset and any(len(t) > 42 for t in item["body"]):
-        size = min(size, 16)
-    paragraphs = [wrap_prose(t, width, size) for t in item["body"]]
-    if (
-        style == "technical"
-        and not has_asset
-        and len(item["body"]) <= 3
-        and all(len(t) < 65 for t in item["body"])
-    ):
-        for i, para in enumerate(item["body"]):
-            kit.add_textbox(s, x, y + i * 1.57, 0.72, 0.55, f"{i + 1}.", 20, accent, True)
-            kit.add_textbox(s, x + 0.85, y + i * 1.57, 10.9, 1.49, para, 19, pal["body"])
-    else:
-        kit.add_textbox(
-            s,
-            x,
-            y,
-            width,
-            6.68 - y,
-            ("\n" if reading or len("".join(item["body"])) > 95 else "\n\n").join(paragraphs),
-            size,
-            pal["body"],
-            font_mode="serif" if style == "academic" else "sans",
-        )
-    return s, asset
-
-
-def evidence(slide, item, rect):
+def evidence(slide, item, rect, palette=None):
     x, y, w, h = rect
     if "code" in item:
         font = min(
@@ -288,11 +199,31 @@ def evidence(slide, item, rect):
             raise ValueError("Review uneven source table")
         kit.add_three_line_table(slide, x, y, w, min(h, len(rows) * 0.72), rows, font_size=14)
     elif "chart" in item:
-        kit.add_chart(slide, x, y, w, h, **item["chart"])
+        chart = kit.add_chart(slide, x, y, w, h, **item["chart"])
+        if "source_rows" in item and item["chart"]["kind"] in ("column", "bar"):
+            from pptx.enum.chart import XL_LABEL_POSITION
+            from pptx.util import Pt
+
+            if palette and len(chart.series) == 2:
+                for series, key in zip(chart.series, ("muted", "primary")):
+                    series.format.fill.solid()
+                    series.format.fill.fore_color.rgb = palette[key]
+            if len(chart.series) <= 2 and len(item["source_rows"]) <= 7:
+                plot = chart.plots[0]
+                plot.has_data_labels = True
+                plot.gap_width = 65
+                labels = plot.data_labels
+                labels.position = XL_LABEL_POSITION.OUTSIDE_END
+                labels.number_format = "General"
+                labels.font.size = Pt(12)
+                labels.font.bold = True
+                chart.category_axis.tick_labels.font.size = Pt(12)
 
 
 def speech(item, seconds):
     source = " · ".join([item["source"], *item["refs"]])
+    if item.get("script"):
+        return f"建议 {seconds} 秒\n{item['script']}\n\n来源　{source}"
     title = item["title"]
     lines = item["body"]
     question = f"「{title}」的结论适用于哪些条件？"
@@ -316,6 +247,8 @@ def speech(item, seconds):
         cue = "请先对照图中的" + "、".join(item["chart"]["series"]) + "。\n" + cue
     elif len(lines) > 1:
         cue = "先看这一点。" + cue
+    if item.get("metrics"):
+        cue += "\n" + "。".join(label + " " + value for value, label in item["metrics"])
     if item.get("code"):
         cue += "\n" + item["code"]
     if item.get("supplement"):
@@ -334,18 +267,44 @@ def build(
     source,
     template=None,
     layout=None,
-    style="academic",
-    palette="crimson",
+    style=None,
+    palette=None,
     seconds=None,
     layouts=None,
+    slots=None,
+    template_text=None,
 ):
-    if (layout or layouts) and not template:
+    if (layout or layouts or slots or template_text is not None) and not template:
         raise ValueError("--layout requires --template")
     prs = template_deck(template) if template else Presentation()
+    if template:
+        from template_text import update_master_text
+
+        retained, counts = update_master_text(prs, {} if template_text is None else template_text)
+        if retained:
+            print(
+                f"Review {len(retained)} fixed template paragraph(s) in the master/layout inventory before sharing."
+            )
+        if counts:
+            print(f"Updated {sum(counts.values())} template paragraph(s).")
+    prs.planned_count = len(entries)
+    style = style or layouts_api.select_style(entries, source)
+    if template is None and style is not None and style not in STYLES:
+        raise ValueError(f"Unknown design style {style!r}")
     if not template:
+        palette = (
+            palette
+            or {"business": "forest_jade", "technical": "deep_navy", "academic": "swiss_slate"}[style]
+        )
         prs.slide_width = Inches(40 / 3)
         prs.slide_height = Inches(7.5)
         kit.set_theme_fonts(prs)
+        builtins = layouts_api.install(prs, style, kit.get_palette(palette))
+    slots = slots or {}
+    if not isinstance(slots, dict) or not set(slots) <= set(map(str, range(1, len(entries) + 1))) | {
+        "default"
+    }:
+        raise ValueError("Map placeholder indices by slide number or default")
     layouts = layouts or {}
     if not isinstance(layouts, dict) or any(
         key not in {str(i + 1) for i in range(len(entries))} or not isinstance(v, str)
@@ -353,16 +312,46 @@ def build(
     ):
         raise ValueError("Expected a slide number to layout mapping")
     plan = []
-    for n, (item, duration) in enumerate(
-        zip(entries, times(entries, 45 * len(entries) if seconds is None else seconds)), 1
-    ):
+    if any("duration" in e for e in entries):
+        durations = [e["duration"] for e in entries]
+        if seconds is not None and sum(durations) != seconds:
+            raise ValueError("Plan time differs from --seconds")
+    else:
+        durations = times(entries, 45 * len(entries) if seconds is None else seconds)
+    for n, (item, duration) in enumerate(zip(entries, durations), 1):
         asset = any(k in item for k in ("chart", "table", "figure", "code"))
+        role = layouts_api.role_for(item, n, len(entries), style)
+        if "metrics" in item:
+            metrics = item["metrics"]
+            if (
+                asset
+                or not isinstance(metrics, list)
+                or not 1 <= len(metrics) <= 2
+                or not all(
+                    isinstance(pair, list)
+                    and len(pair) == 2
+                    and all(isinstance(t, str) and t.strip() for t in pair)
+                    for pair in metrics
+                )
+            ):
+                raise ValueError("Use one or two [value, label] pairs on a text-only slide")
         if template:
-            native = choose_layout(prs, layouts.get(str(n), layout), asset=asset)
-            slide, rect = inherit(prs, native, item, asset)
+            native = layouts_api.choose(prs, item, role, layouts.get(str(n), layout))
+            slide, rect = inherit(prs, native, item, slots.get(str(n), slots.get("default", {})))
         else:
-            slide, rect = compose(prs, item, n, len(entries), style, asset, palette_name=palette)
-        evidence(slide, item, rect)
+            slide = prs.slides.add_slide(builtins[role])
+            rect = layouts_api.fill_generated(slide, item, role, n, len(entries), wrap_prose)
+        if asset and not rect:
+            raise ValueError(f"Slide {n} requires a media layout")
+        if rect != "inserted":
+            evidence(slide, item, rect or (0, 0, 0, 0), None if template else kit.get_palette(palette))
+        for ph in list(slide.placeholders):
+            if (
+                ph.has_text_frame
+                and not ph.text.strip()
+                and ph.placeholder_format.type not in layouts_api.META
+            ):
+                layouts_api.drop(ph)
         equations = item.get("equations", [])
         materialize(slide, equations)
         notes = speech(item, duration)
@@ -381,6 +370,7 @@ def build(
                 seconds=duration,
                 notes=notes,
                 layout=slide.slide_layout.name,
+                design="template" if template else style,
                 **{k: clean(v) for k, v in item.items() if k not in ("figure", "equations")},
             )
         )
@@ -398,13 +388,25 @@ def main():
     ap.add_argument("--mode", choices=("talk", "reading"), default="talk")
     ap.add_argument("--layouts", type=Path, help="JSON slide to master:layout overrides")
     ap.add_argument("--template", type=Path)
-    ap.add_argument("--layout", help="One-based layout or master:layout")
+    ap.add_argument("--layout", help="Unique layout name or one-based master:layout")
+    ap.add_argument(
+        "--template-text", type=Path, help="Exact replacements of static master/layout paragraphs"
+    )
+    ap.add_argument("--slots", type=Path, help="Map existing template slots by placeholder idx")
+    ap.add_argument("--credit", help="Short display source, detailed locators stay in notes")
+    ap.add_argument(
+        "--image-fit", choices=("contain", "cover"), default="contain", help="Picture placeholder fit"
+    )
+    ap.add_argument(
+        "--plan", type=Path, help="JSON page directions, notes, timing and explicit chart conversion"
+    )
+    ap.add_argument("--focus", type=Path, help="JSON with up to two [value, label] pairs per slide")
     ap.add_argument("--style", choices=STYLES, default=None)
     ap.add_argument(
         "--palette",
         choices=tuple(kit.PALETTES.keys()),
         default=None,
-        help="Named color palette (default: crimson, or from .typeset.yaml)",
+        help="Named color palette (default by style or .typeset.yaml)",
     )
     ap.add_argument("--no-config", action="store_true", help="Ignore project/user .typeset.yaml defaults")
     ap.add_argument("--seconds", type=int)
@@ -419,9 +421,24 @@ def main():
     args = ap.parse_args()
     if sum(map(bool, (args.template, args.style, args.compare))) > 1:
         ap.error("Choose one of --style, --template and --compare")
-    if (args.layouts or args.layout) and not args.template:
+    if (args.layouts or args.layout or args.slots or args.template_text) and not args.template:
         ap.error("Layout arguments require --template")
     entries = drafts(args.source, args.mode)
+    for entry in entries:
+        entry.update(credit=args.credit or "", fit=args.image_fit)
+    if args.focus:
+        data = json.loads(args.focus.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            ap.error("--focus needs a page to metrics object")
+        for num, metrics in data.items():
+            if num not in set(map(str, range(1, len(entries) + 1))):
+                ap.error(f"Invalid focus page {num}")
+            entry = entries[int(num) - 1]
+            if any(k in entry for k in ("chart", "figure", "table", "code")):
+                ap.error("Use a text-only page for --focus")
+            entry["metrics"] = metrics
+    if args.plan:
+        configure(entries, json.loads(args.plan.read_text(encoding="utf-8-sig")))
     if args.bibliography:
         from structured import bind_citations
 
@@ -435,18 +452,26 @@ def main():
             key=lambda i: len(entries[i].get("table", [])) + int("chart" in entries[i]),
         )
         entries = [entries[i] for i in sorted({dense, data})]
+        if args.plan:
+            args.seconds = None
     cfg = {} if args.no_config else kit.load_typeset_config(args.source.parent, section="ppt")
-    eff_palette = args.palette or cfg.get("palette", "crimson")
-    if eff_palette not in kit.PALETTES:
+    eff_palette = args.palette or cfg.get("palette")
+    if eff_palette and eff_palette not in kit.PALETTES:
         ap.error(f"Unknown palette in config: {eff_palette}")
-    eff_style = args.style or (cfg.get("style") if cfg.get("style") in STYLES else None) or "academic"
+    eff_style = (
+        args.style
+        or (cfg.get("style") if cfg.get("style") in STYLES else None)
+        or layouts_api.select_style(entries, args.source)
+    )
     if args.compare:
         from inspect_pptx import inspect
 
         args.output.mkdir(parents=True)
         for style in STYLES:
             out = args.output / (style + ".pptx")
-            build(entries, out, source=args.source, style=style, palette=eff_palette, seconds=args.seconds)
+            build(
+                entries, out, source=args.source, style=style, palette=eff_palette, seconds=args.seconds
+            )
             report = inspect(out, args.output / style, args.engine)
             if report["issues"]:
                 ap.error(str(report["issues"]))
@@ -458,6 +483,10 @@ def main():
             source=args.source,
             template=args.template,
             layout=args.layout,
+            template_text=json.loads(args.template_text.read_text(encoding="utf-8-sig"))
+            if args.template_text
+            else None,
+            slots=json.loads(args.slots.read_text(encoding="utf8")) if args.slots else None,
             layouts=json.loads(args.layouts.read_text(encoding="utf-8")) if args.layouts else None,
             style=eff_style,
             palette=eff_palette,
