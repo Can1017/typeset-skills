@@ -1,6 +1,14 @@
 # 怎样验证一次修改
 
-从 `skills/doc-typeset` 或单独下载的 `doc-typeset` 目录执行。测试在临时目录创建输入与成品，不依赖私人文档。安装 Pandoc 和中文字体。验证 LibreOffice 分页时确保 PATH 下有 soffice。在安装了 Word 的 Mac 上，可在 test_advanced.py 的命令前加 `CN_TEST_WORD=1` 运行本机 Word 验收。
+从 `skills/doc-typeset` 或单独下载的 `doc-typeset` 目录执行。测试在临时目录创建输入与成品，不依赖私人文档。安装 Pandoc 和中文字体。验证 LibreOffice 分页时确保 PATH 下有 `soffice`。在安装了 Word 的 Mac 上，可在 `test_advanced.py` 的命令前加 `CN_TEST_WORD=1` 运行本机 Word 验收。
+
+推荐直接使用 `pytest` 一次性收集全部单元测试（`tests/conftest.py` 提供临时目录夹具）：
+
+```bash
+uv run --no-project --with pytest --with python-docx --with typst --with pymupdf --with pypdf --with pypdfium2 --with pillow --with defusedxml pytest tests/
+```
+
+也可按模块单独运行脚本：
 
 ```bash
 uv run --with python-docx --with typst --with pymupdf --with pypdf --with pypdfium2 --with pillow python tests/run_smoke_tests.py
@@ -9,6 +17,7 @@ uv run --with python-docx --with typst --with pymupdf --with pypdf --with pypdfi
 uv run --with python-docx --with typst --with pymupdf python tests/test_writing.py
 uv run --with python-docx --with typst --with pymupdf --with pillow python tests/test_advanced.py
 uv run --with python-docx --with typst --with pymupdf --with pillow python tests/test_review.py
+uv run --with python-docx --with typst --with pymupdf --with pillow python tests/test_release.py
 ```
 
 | 测试入口 | 模拟情境 | 主要断言 |
@@ -18,10 +27,10 @@ uv run --with python-docx --with typst --with pymupdf --with pillow python tests
 | [工作流](../tests/test_workflows.py) | 跨文字片段的表单字段、缺值、预览、重名模板、重复章节、异常页 | JSON 往返、表格与页眉保留、拒绝误覆盖、实际页码、严格模式 |
 | [写作场景](../tests/test_writing.py) | 一页短稿、讲义、随堂练习、备忘录、文献库、坏稿、版本化输出名 | 检查提示行号、避免空目录、试题与答案分页、拒绝未解析引用、保护旧输出、文件链接 |
 | [高级功能](../tests/test_advanced.py) | 合成范文、错引、数字与公式被改写、试排丢段、多版预览 | 隐私隔离、样式回读、文内跳转、只读核对、拒绝有损分页、保护已存图片 |
+| [表格、文体、模板与引用](../tests/test_tables.py) | `test_tables.py`、`test_genres.py`、`test_real_templates.py`、`test_references.py` | 三线表列宽与续表、文体提示块与来源行、双语多节期刊模板、手写编号与 CSL 引文 |
+| [发布与边界回归](../tests/test_release.py) | `test_improvements.py`、`test_release.py` | 已有成品保护、有界分页与严格页数上限、只读输入目录与 Mermaid、模板缩进保存、行内代码与脚注/尾注/嵌套表格工程单位保护、TeX 范数上下标 |
 
 [写作与原模板测试](../tests/test_review.py)覆盖本地证据、修订差异、模板图像与奇偶页、非法输入、目录误跳、提示框标签和复用目录清理。
-
-在装好依赖的环境中，执行 `python tests/test_release.py`，验证已有同名成品保护、先通过后拒绝时的候选选择、强制分页上限、行内代码和单位保护。
 
 ## 在新机器上验收
 

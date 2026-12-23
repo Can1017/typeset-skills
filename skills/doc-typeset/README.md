@@ -74,9 +74,9 @@ uv run scripts/build_doc.py examples/lesson.md -o out/lesson
 title: 《算法分析与设计》核心考点精讲
 author: 课程复习整理
 date: 2026-12-18
-preset: notes           # notes | academic | tech | exam | memo
-font_pack: editorial    # classic | editorial | modern | book | wenkai
-callout_style: surface  # surface | hanging | rule | frame | leftbar
+preset: notes           # auto | notes | academic | tech | exam | memo | brief | decision
+font_pack: editorial    # auto | classic | editorial | modern | book | wenkai
+callout_style: surface  # auto | plain | lead | surface | hanging | rule | frame | leftbar
 toc: true
 ---
 ```

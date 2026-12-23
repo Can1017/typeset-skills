@@ -56,9 +56,14 @@
 ```text
 typeset-skills/
 ├── README.md
-├── install.sh                 # 支持全量安装或单技能安装（all | doc-typeset | ppt-typeset）
+├── LICENSE / VERSION / CHANGELOG.md / CONTRIBUTING.md / pyproject.toml
+├── install.sh                 # macOS / Linux 安装、升级、体检与卸载（all | doc-typeset | ppt-typeset）
+├── install.ps1                # Windows PowerShell 5.1 / 7 安装器（Junction 安全校验与 Python 回退）
+├── shared/                    # 跨技能共享模块单源（doctor.py / new_outputs.py / unit_breaks.py 等）
+├── scripts/                   # 同步校验（sync_shared.py）、孤立运行测试与安装器回归测试
+├── evals/                     # Suite 4 自动回归（benchmark.py）与模型无关盲评框架（rubric_eval.py）
 └── skills/
-    ├── doc-typeset/           # 独立文档排版技能（PDF / DOCX / 模板 / 填表）
+    ├── doc-typeset/           # 独立文档排版技能（PDF / DOCX / 模板 / 填表，自带 LICENSE & VERSION）
     │   ├── SKILL.md
     │   ├── README.md
     │   ├── scripts/
@@ -66,7 +71,7 @@ typeset-skills/
     │   ├── docs/
     │   ├── examples/
     │   └── tests/
-    └── ppt-typeset/           # 独立 PPT 制作与验收技能（.pptx）
+    └── ppt-typeset/           # 独立 PPT 制作与验收技能（.pptx，自带 LICENSE & VERSION）
         ├── SKILL.md
         ├── README.md
         ├── scripts/
