@@ -144,15 +144,15 @@ Another page.
         assert b"PRIVATE SOURCE" not in z.read("word/document.xml")
     obj["body"]["pt"] = "12pt, fill: black"
     profile.write_text(json.dumps(obj), encoding="utf-8")
-    run("build_doc.py", md, "--template", "@示例", ok=False)
-    run("build_doc.py", md, "--template", "@../escape", ok=False)
-    run("build_doc.py", md, "--template", ref, "--save-layout", "@示例", ok=False)
+    run("build_doc.py", md, "--template", "@示例", "-o", root / "rejected", ok=False)
+    run("build_doc.py", md, "--template", "@../escape", "-o", root / "rejected", ok=False)
+    run("build_doc.py", md, "--template", ref, "--save-layout", "@示例", "-o", root / "rejected", ok=False)
     if shutil.which("soffice") or shutil.which("libreoffice"):
-        run("build_doc.py", md, "--pdf-engine", "libreoffice")
-        out = Document(md.with_suffix(".docx"))
+        run("build_doc.py", md, "--pdf-engine", "libreoffice", "-o", root / "office")
+        out = Document(root / "office.docx")
         rows = [p for p in out.paragraphs if p.style.name == "TOC 1"]
         assert [p._p.xpath("./w:r/w:t")[-1].text for p in rows] == ["1", "2"]
-        with pymupdf.open(md.with_suffix(".pdf")) as pdf:
+        with pymupdf.open(root / "office.pdf") as pdf:
             assert "Sample University" in pdf[0].get_text()
             assert "Table of Contents" not in pdf[1].get_text()
 

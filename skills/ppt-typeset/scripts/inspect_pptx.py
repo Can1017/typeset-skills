@@ -25,7 +25,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pymupdf
-from deck import atomic, index, parse_slide_list, text_of, write_json, related
+from deck import NS, atomic, index, parse_slide_list, text_of, write_json, related
 from design_review import overview,review_page
 from PIL import Image, ImageChops, ImageDraw
 
@@ -81,7 +81,8 @@ def export_to_pdf(pptx_path: Path, pdf_path: Path, engine="auto"):
                     str(len(pages)),
                 ]
             elif chosen == "libreoffice":
-                office = shutil.which("soffice") or shutil.which("libreoffice")
+                from doctor import libreoffice_bin
+                office = libreoffice_bin()
                 if not office:
                     raise RuntimeError("Install LibreOffice or specify --engine powerpoint on macOS")
                 if mac and not env.get("FONTCONFIG_FILE"):
@@ -203,10 +204,6 @@ def font_substitution_warnings(declared: set[str], rendered: list[str], slide_nu
 
 _CLOSING_CJK_PUNCT = set("，。！？；：、）】》」』”’")
 _OPENING_CJK_PUNCT = set("（【《「『“‘")
-_SPLIT_UNIT_HEAD_RE = re.compile(
-    r"^(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
-    r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?=$|[\s，。！？；：、）】》」』”’.,;:])"
-)
 
 
 def cjk_line_punct_warnings(page, slide_num: int) -> list[dict]:
@@ -234,44 +231,34 @@ def cjk_line_punct_warnings(page, slide_num: int) -> list[dict]:
 
 
 def split_unit_warnings(page, slide_num: int) -> list[dict]:
-    """Detect numbers separated across line breaks from their following short unit or date char."""
-    hits = []
-    blocks = page.get_text("dict").get("blocks", [])
-    for block in blocks:
-        lines = block.get("lines", [])
-        for a, b in zip(lines, lines[1:]):
-            if any(
-                re.search(r"math|mono|courier|menlo|consolas", s.get("font", ""), re.I)
-                for s in a.get("spans", []) + b.get("spans", [])
-            ):
-                continue
-            ta = "".join(s.get("text", "") for s in a.get("spans", [])).strip()
-            tb = "".join(s.get("text", "") for s in b.get("spans", [])).strip()
-            if not ta or not tb:
-                continue
-            if re.search(r"\d$", ta) and _SPLIT_UNIT_HEAD_RE.match(tb):
-                hits.append(
-                    dict(
-                        slide=slide_num,
-                        code="SPLIT_NUMBER_UNIT",
-                        sample=f"{ta[-10:]} / {tb[:10]}",
-                    )
-                )
-    return hits
+    from unit_breaks import split_units
+
+    return [dict(slide=slide_num, code="SPLIT_NUMBER_UNIT", sample=v)
+            for v in split_units(page.get_text("dict").get("blocks", []))]
 
 
 def rendered_overlap_warnings(page, slide_num: int) -> list[dict]:
     """Detect actual glyph bounding-box collisions between distinct rendered text lines."""
     hits = []
     items = []
-    blocks = page.get_text("dict").get("blocks", [])
+    # PDF extractors can collapse two overprinted digits into a single line.
+    for block in page.get_text("rawdict", flags=0).get("blocks", []):
+        for line in block.get("lines", []):
+            chars = [ch for span in line.get("spans",[]) for ch in span.get("chars",[])]
+            for a,b in zip(chars,chars[1:]):
+                if not a["c"].isdigit() or not b["c"].isdigit():
+                    continue
+                ra,rb = pymupdf.Rect(a["bbox"]), pymupdf.Rect(b["bbox"])
+                if min(ra.height,rb.height)>8 and (ra & rb).get_area() > .50*min(ra.get_area(),rb.get_area()):
+                    hits.append(dict(slide=slide_num, code="RENDERED_TEXT_OVERLAP", sample=a["c"]+" × "+b["c"]))
+    blocks = page.get_text("dict",flags=0).get("blocks", [])
     for b_idx, block in enumerate(blocks):
         for line in block.get("lines", []):
             spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
             if not spans:
                 continue
             text = "".join(s["text"] for s in spans).strip()
-            if len(text) < 2:
+            if len(text) < 2 and not text.isdigit():
                 continue
             max_sz = max(s.get("size", 0) for s in spans)
             if max_sz < 8:
@@ -292,7 +279,7 @@ def rendered_overlap_warnings(page, slide_num: int) -> list[dict]:
             min_h = min(ha, hb)
             # Tight cross-block collisions (or severe same-block overlaps > 55%)
             thresh = 0.32 if bi != bj else 0.58
-            if ix > 8.0 and iy > min_h * thresh:
+            if ix > min(8.0, 0.6 * min(ax1-ax0, bx1-bx0)) and iy > min_h * thresh:
                 key = (ta[:16], tb[:16])
                 if key not in reported:
                     reported.add(key)
@@ -306,10 +293,28 @@ def rendered_overlap_warnings(page, slide_num: int) -> list[dict]:
     return hits
 
 
+def missing_text_warnings(expected, rendered, number):
+    """Look for missing CJK fragments despite changes in PDF reading order."""
+    from unicodedata import normalize
+
+    # PowerPoint can encode visual CJK glyphs as supplemental radicals.
+    flat = re.sub(r"\s+", "", normalize("NFKC", rendered)).translate(
+        str.maketrans("⻅⻆⻉⻋⻜⻓⻔⻢⻩⻦⻚⻛⻨⻥⻰⻮", "见角贝车飞长门马黄鸟页风麦鱼龙齿")
+    )
+    warnings = []
+    for paragraph in expected:
+        for segment in re.findall(r"[\u3400-\u9fff]{5,}", normalize("NFKC",paragraph)):
+            if segment not in flat and any(segment[i:i+5] not in flat for i in range(len(segment)-4)):
+                warnings.append(dict(slide=number,code="MISSING_RENDERED_TEXT", sample=segment[:40]))
+                break
+    return warnings
+
+
 def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, source=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = dict(slide_images=[], sheet=None, issues=[], warnings=[], pages_detail=[])
     expected = {}
+    prose = {}
     declared_fonts = {}
     layout_paths={}
     if source:
@@ -319,6 +324,11 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
                 layout_paths[s["slide"]]=related(z,s["part"],"slideLayout")
                 sroot = ET.fromstring(z.read(s["part"]))
                 expected[s["slide"]] = text_of(sroot)
+                prose[s["slide"]] = [
+                    text_of(shape) for shape in sroot.findall(".//p:sp",NS)
+                    if shape.find(".//a:fld",NS) is None and shape.find(".//{*}oMath",NS) is None
+                    and not any(nv.get("hidden") in ("1","true") for nv in shape.findall(".//p:cNvPr",NS))
+                ]
                 declared_fonts[s["slide"]] = declared_slide_fonts(sroot)
     with pymupdf.open(pdf_path) as doc:
         n = len(doc)
@@ -362,6 +372,7 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             cjk = r"[\u4e00-\u9fff]"
             if re.search(cjk, expected.get(num, "")) and not re.search(cjk, page.get_text()):
                 issue("NO_CJK_TEXT")
+            summary["warnings"].extend(missing_text_warnings(prose.get(num,[]),page.get_text(),num))
             summary["warnings"].extend(cjk_line_punct_warnings(page, num))
             summary["warnings"].extend(split_unit_warnings(page, num))
             overlaps = rendered_overlap_warnings(page, num)
@@ -371,6 +382,9 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             summary["warnings"].extend(
                 font_substitution_warnings(declared_fonts.get(num, set()), fonts, num)
             )
+            for risk in summary["pages_detail"][-1]["design"]["review"]:
+                if risk == "LOW_CONTRAST":
+                    summary["warnings"].append(dict(slide=num, code=risk, sample="Review rendered foreground and background"))
             if make_sheet:
                 im.thumbnail((cw - 18, ch - 30))
                 x, y = i % c * cw + 9, i // c * ch + 24
@@ -449,6 +463,7 @@ def main() -> int:
     )
     ap.add_argument("--engine", choices=["auto", "powerpoint", "libreoffice"], default="auto")
     ap.add_argument("--dpi", type=int, default=110, help="Preview rendering DPI (default 110)")
+    ap.add_argument("--strict", action="store_true", help="Fail on rendered review warnings as well")
     ap.add_argument("--sheet", action="store_true", help="Generate slides_sheet.jpg contact sheet")
     ap.add_argument("--cols", type=int, default=0, help="Contact sheet columns (0 = auto)")
     ap.add_argument("--baseline", type=Path, help="Original PPTX for visual regression")
@@ -482,7 +497,7 @@ def main() -> int:
         print(f"  [WARNING] Slide {warn['slide']:2d} ({warn['code']}): {warn['sample']}")
     for issue in res["issues"] + res["changes"]:
         print(issue)
-    return 2 if res["issues"] or any(c["unexpected"] for c in res["changes"]) else 0
+    return 2 if res["issues"] or (args.strict and res["warnings"]) or any(c["unexpected"] for c in res["changes"]) else 0
 
 
 if __name__ == "__main__":

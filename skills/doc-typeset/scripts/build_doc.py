@@ -18,6 +18,7 @@ from typing import Optional
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
+from new_outputs import check_new, new_outputs
 from doc_config import (  # noqa: F401
     ADMONITION_META,
     BODY_FONTS,
@@ -99,6 +100,8 @@ def main():
     verify.add_argument("--verify-pdf", type=Path, help="仅核对已有 Typst PDF 与同参数原稿重建结果")
     verify.add_argument("--verify-docx", type=Path, help="仅核对现有 DOCX 与同参数原稿重建结果")
     ap.add_argument("--balance", action="store_true", help="对 PDF 试排并按检查结果选择分页（模板模式下仅做有界段距与表边距微调）")
+    ap.add_argument("--strict-pages", action="store_true", help="超过目标页数时停止交付")
+    ap.add_argument("--balance-scope", choices=("all", "paragraphs", "tables", "locked"), default="all", help="模板可调整的间距范围")
     ap.add_argument("--target-pages", type=int, default=None, help="搭配 --balance 指定目标页数上限")
     ap.add_argument("--crossrefs", action="store_true", help="解析公式、表格、图片标签和文内引用")
     ap.add_argument("--section-start", action="append", help="Word 下一节首段完整文字，按顺序重复指定")
@@ -162,6 +165,10 @@ def main():
         ap.error("--deep-template 需要提供 --template")
     if args.balance and args.format == "docx":
         ap.error("--balance 需要 PDF 输出（--format pdf 或 both）以检查实际分页")
+    if args.strict_pages and args.target_pages is None:
+        ap.error("--strict-pages requires --target-pages")
+    if args.balance_scope != "all" and not (args.template and args.balance):
+        ap.error("--balance-scope requires --template and --balance")
     if args.target_pages is not None and (args.target_pages < 1 or not args.balance):
         ap.error("--target-pages 需要正整数并搭配 --balance 使用")
     if args.pdf_engine == "word" and (args.format == "docx" or args.refresh_toc):
@@ -170,7 +177,7 @@ def main():
         ap.error("--preview-page 需要 --preview 和正数页码")
     if args.compare is not None:
         variants = [x.strip() for x in args.compare.split(",")]
-        if (not args.preview or args.pdf_engine != "typst" or args.balance or args.preview.exists()
+        if (args.save_layout or not args.preview or args.pdf_engine != "typst" or args.balance or args.preview.exists()
                 or not 2 <= len(variants) <= 5 or len(set(variants)) != len(variants)
                 or args.template or not all(variants)):
             ap.error("--compare 需要 2 至 5 个不同的字体方案或模板，搭配 Typst 和新 --preview 路径，不与 --balance、--template 混用")
@@ -192,6 +199,19 @@ def main():
 
     if in_md in (out_docx.resolve(),out_pdf.resolve()):
         ap.error("输出路径与输入文件冲突")
+    outputs = []
+    if not checking:
+        if args.preview:
+            outputs.append(args.preview)
+        else:
+            if args.format != "pdf":
+                outputs.append(out_docx)
+            if args.format != "docx":
+                outputs.append(out_pdf)
+        if args.save_layout:
+            outputs.append(reference(args.save_layout))
+        check_new(outputs)
+    saved_profile = None
     layout = None
     if args.template:
         try:
@@ -207,7 +227,7 @@ def main():
             if page["width"]-page["left"]-page["right"]<40 or page["height"]-page["top"]-page["bottom"]<40:
                 ap.error("模板可用版心小于 40 mm")
             if args.save_layout:
-                save_layout(args.save_layout, layout)
+                saved_profile = dict(layout)
             layout["page"] = page
             if args.section_start:
                 if len(layout.get("word",{}).get("sections",[]))!=len(args.section_start)+1:
@@ -327,13 +347,13 @@ def main():
 
     def typeset_pdf(dest):
         build_pdf(active_md, dest, **options)
-        if args.balance:
+        if args.balance and args.balance_scope != "locked":
             from layout_review import balance
-            sec_texts = _split_md_pagebreak_sections(raw)
+            sec_texts = None if layout else _split_md_pagebreak_sections(raw)
             balance(
                 dest,
-                lambda path: build_pdf(active_md, path, compact=True, **options),
-                gentle_trial=lambda path: build_pdf(active_md, path, compact="gentle", **options),
+                lambda path: build_pdf(active_md, path, compact=True, balance_scope=args.balance_scope, **options),
+                gentle_trial=lambda path: build_pdf(active_md, path, compact="gentle", balance_scope=args.balance_scope, **options),
                 section_texts=sec_texts,
                 section_trial=(
                     (lambda path, base_compact, tight_map: build_pdf(
@@ -388,7 +408,8 @@ def main():
                     print(f"Template {index+1}  {name}")
                     build_pdf(active_md,dest,**dict(options,layout=profile))
                     return dest, f"Template {index+1}"
-                gallery(args.preview, variants, args.preview_page, variant_pdf)
+                with new_outputs(*outputs) as targets:
+                    gallery(targets[0], variants, args.preview_page, variant_pdf)
                 print(f"预览已保存 {args.preview}")
                 return
             if keep_word or args.pdf_engine in ("libreoffice","word"):
@@ -403,33 +424,41 @@ def main():
                 render(docx, pdf)
                 if args.balance:
                     from layout_review import balance_word
-                    balance_word(docx, pdf, render, template_mode=bool(layout), target_pages=args.target_pages)
+                    balance_word(docx, pdf, render, template_mode=bool(layout), target_pages=args.target_pages, scope=args.balance_scope, profile=layout)
                 for row in audit(pdf)["pages"]:
                     if row["warnings"]:
                         print(f"Word 第 {row['page']} 页待复核", *row["warnings"])
             elif from_word and args.balance:
                 from layout_review import balance_word
-                balance_word(docx, pdf, render_with_toc, template_mode=bool(layout), target_pages=args.target_pages)
+                balance_word(docx, pdf, render_with_toc, template_mode=bool(layout), target_pages=args.target_pages, scope=args.balance_scope, profile=layout)
             elif need_pdf and not from_word:
                 typeset_pdf(pdf)
-            if args.preview:
+            if args.target_pages is not None:
                 import pymupdf
-                with pymupdf.open(pdf) as src:
-                    if args.preview_page > len(src):
-                        ap.error(f"只有 {len(src)} 页")
-                    src[args.preview_page-1].get_pixmap(matrix=pymupdf.Matrix(1.7,1.7)).save(str(args.preview))
-                    print(f"预览第 {args.preview_page} 页，共 {len(src)} 页  {args.preview}")
-                return
-            for enabled,source,target in [(keep_word,docx,out_docx),(need_pdf,pdf,out_pdf)]:
-                if enabled:
-                    with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as temp:
-                        staged = Path(temp.name)
-                    try:
-                        shutil.copyfile(source, staged)
-                        staged.replace(target)
-                    finally:
-                        staged.unlink(missing_ok=True)
-                    print(f"已生成 {target}")
+                with pymupdf.open(pdf) as rendered:
+                    count = len(rendered)
+                if count > args.target_pages:
+                    message = f"TARGET_PAGES_EXCEEDED: {count} > {args.target_pages} ({args.pdf_engine})"
+                    if args.strict_pages:
+                        raise ValueError(message)
+                    print(message)
+            with new_outputs(*outputs) as staged:
+                targets = dict(zip(outputs, staged))
+                if args.preview:
+                    import pymupdf
+                    with pymupdf.open(pdf) as src:
+                        if args.preview_page > len(src):
+                            ap.error(f"只有 {len(src)} 页")
+                        src[args.preview_page-1].get_pixmap(matrix=pymupdf.Matrix(1.7,1.7)).save(str(targets[args.preview]))
+                else:
+                    if keep_word:
+                        shutil.copyfile(docx, targets[out_docx])
+                    if need_pdf:
+                        shutil.copyfile(pdf, targets[out_pdf])
+                if saved_profile is not None:
+                    save_layout(targets[reference(args.save_layout)], saved_profile, quiet=True)
+            for target in outputs:
+                print(f"已生成 {target}")
     finally:
         if staged_md_path and staged_md_path.exists():
             staged_md_path.unlink(missing_ok=True)

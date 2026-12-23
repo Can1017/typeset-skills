@@ -193,6 +193,7 @@ def balance(
     section_texts=None,
     section_trial=None,
     target_pages=None,
+    on_accept=None,
 ):
     score, report = metrics(pdf, target_pages=target_pages)
     if not any(score[:4]):
@@ -221,6 +222,8 @@ def balance(
             reason = "正文、图像、链接或大纲存在差异"
         else:
             candidate.replace(pdf)
+            if on_accept:
+                on_accept()
             print(f"分页优化通过（{name}）  {report['total']} → {trial['total']} 页")
             score, report = new_score, trial
             adopted_global = tag
@@ -267,12 +270,15 @@ def balance(
     return False
 
 
-def balance_word(docx, pdf, render, template_mode=False, target_pages=None):
+def balance_word(docx, pdf, render, template_mode=False, target_pages=None, scope="all", profile=None):
     from docx import Document
     from docx.oxml.ns import qn
     from docx.shared import Pt
 
+    if scope == "locked":
+        return False
     candidate = docx.with_name("compact.docx")
+    winner = docx.with_name("accepted.docx")
     styles_to_tune = (
         "Normal",
         "First Paragraph",
@@ -284,22 +290,31 @@ def balance_word(docx, pdf, render, template_mode=False, target_pages=None):
         "Image Caption",
         "Table item",
         "Ref Item",
+        "Reference Heading",
+        "Source Attribution",
+        "Captioned Figure",
     )
 
     def _run_scaled_trial(path, spacing_scale, cell_pad_scale):
         doc = Document(docx)
-        for style in styles_to_tune:
+        for style in (styles_to_tune if scope != "tables" else ()):
             if style not in doc.styles:
                 continue
             fmt = doc.styles[style].paragraph_format
             for key in ("space_before", "space_after"):
                 gap = getattr(fmt, key)
                 if gap and gap.pt >= 2.0:
-                    setattr(fmt, key, Pt(round(gap.pt * spacing_scale, 2)))
+                    value = gap.pt * spacing_scale
+                    # A missing gap in a sampled template inherits generous built-in spacing.
+                    # Cap only those defaults on a targeted trial. Never modify the line rule.
+                    if target_pages and profile and spacing_scale < .8 and style.startswith("Heading "):
+                        if key[6:] not in profile.get("h" + style[-1], {}):
+                            value = min(value, 10 if key == "space_before" else 5)
+                    setattr(fmt, key, Pt(round(value, 2)))
         # Gently tighten vertical table cell padding (never alters fonts, sizes, or page margins)
         for mar in doc.element.xpath("//w:tcPr/w:tcMar/*[self::w:top or self::w:bottom]"):
             raw = mar.get(qn("w:w"))
-            if raw and raw.isdigit() and int(raw) >= 40:
+            if scope != "paragraphs" and raw and raw.isdigit() and int(raw) >= 40:
                 mar.set(qn("w:w"), str(max(28, int(round(int(raw) * cell_pad_scale)))))
         doc.save(candidate)
         render(candidate, path)
@@ -309,8 +324,9 @@ def balance_word(docx, pdf, render, template_mode=False, target_pages=None):
         lambda path: _run_scaled_trial(path, 0.72, 0.70),
         gentle_trial=lambda path: _run_scaled_trial(path, 0.85, 0.85),
         target_pages=target_pages,
+        on_accept=lambda: candidate.replace(winner),
     ):
-        candidate.replace(docx)
+        winner.replace(docx)
         if template_mode:
             print("模板分页优化仅微调段落/标题段距与表内垂直留白，字体、字号与页边距保持模板原样。")
         return True

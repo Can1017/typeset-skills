@@ -108,6 +108,8 @@ uv run scripts/build_doc.py /abs/draft.md --template /abs/ref.docx --deep-templa
 
 ## 5. 交付硬规则
 
+给所有输出使用新路径。已有成品、备份或范文不得覆盖。明确指定页数上限时加 `--balance --target-pages N --strict-pages`。模板只允许调整段距时选 `--balance-scope paragraphs`，只允许表格垂直内距时选 `tables`，全部固定选 `locked`。超页时说明原因，保留原字号、页边距、分节与强制分页。需保证 DOCX 和 PDF 同版时用 Word 或 LibreOffice 导出，复核选中版本、页码、标题和公式位置。默认 Typst 只优化 PDF。
+
 1. **绝不编造**：缺失的数字、引用、人名与表单值严禁补造；只排版已有稿件时保留原文数据与公式，发现疑点单独告知。
 2. **必查成品**。Word 运行 `office_check.py`，复核重复样式 ID、失效脚注和尾注引用。交付前运行 `inspect_pdf.py` 并查看实际渲染图（重点核对封面、目录、表图、公式、代码与分页）；含目录电子版加 `--require-internal-links`。
 3. **如实报告**：仅对实际运行验证过的引擎与环境声称通过；清楚列出交付路径、关键假设与版式限制。

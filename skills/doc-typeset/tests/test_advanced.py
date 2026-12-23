@@ -105,7 +105,7 @@ def templates(root):
         encoding="utf8",
     )
     profile = root / "shape.json"
-    run(source, "--template", ref, "--deep-template", "--save-layout", profile)
+    run(source, "--template", ref, "--deep-template", "--save-layout", profile, "-o", root / "extracted")
     data = json.loads(profile.read_text(encoding="utf8"))
     assert "SECRET" not in str(data) and data["word"]["numbering"][0] == "第%1章", data
     run(source, "--template", profile)
@@ -123,7 +123,7 @@ def templates(root):
     assert original == ref.read_bytes()
     data["word"]["numbering"] = ["PRIVATE %1"]
     profile.write_text(json.dumps(data))
-    run(source, "--template", profile, ok=False)
+    run(source, "--template", profile, "-o", root / "invalid", ok=False)
 
 
 def pagination(root):

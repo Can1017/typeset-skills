@@ -213,6 +213,35 @@ def match_layout(prs, spec):
     return matches[0]
 
 
+def vertical(layout):
+    if re.search(r"竖排|vertical (?:text|title)", layout.name, re.I):
+        return True
+    return any(s._element.xpath(".//a:bodyPr[@vert and @vert!='horz']") or
+               s._element.xpath(".//p:ph[@orient='vert']") for s in layout.placeholders
+               if s.placeholder_format.type not in META)
+
+
+def branded_layouts(prs):
+    """Select native branded backgrounds without inheriting cramped example text slots."""
+    covers, bodies = [], []
+    for m in prs.slide_masters:
+        for layout in m.slide_layouts:
+            if vertical(layout) or layout.name in NAMES.values():
+                continue
+            title = next((p for p in layout.placeholders if p.placeholder_format.type in TITLES), None)
+            if title is None or not title.width or title.top is None:
+                continue
+            if not any(not s.is_placeholder and s.width and s.width > prs.slide_width * .65
+                       and s._element.xpath(".//a:blip") for s in layout.shapes):
+                continue
+            target = covers if title.top > prs.slide_height * .25 else bodies
+            target.append(layout)
+    def best(pool):
+        return max(pool, key=lambda l: max(p.width or 0 for p in l.placeholders
+                                          if p.placeholder_format.type in TITLES), default=None)
+    return best(covers), best(bodies)
+
+
 def choose(prs, item, role, explicit):
     if explicit:
         return match_layout(prs, explicit)
@@ -224,6 +253,8 @@ def choose(prs, item, role, explicit):
     candidates = []
     for master in prs.slide_masters:
         for layout in master.slide_layouts:
+            if vertical(layout):
+                continue
             kinds = [s.placeholder_format.type for s in layout.placeholders]
             if not any(k in TITLES for k in kinds):
                 continue
@@ -269,6 +300,8 @@ def choose(prs, item, role, explicit):
                 ]
                 if title_phs and body_phs:
                     tp = title_phs[0]
+                    if (tp.width or 0) < prs.slide_width * .38:
+                        score += 24
                     bp = max(body_phs, key=lambda p: (p.width or 0) * (p.height or 0))
                     if all(v is not None for v in (tp.top, tp.height, bp.top, bp.width, bp.height)):
                         t_top, t_bot = tp.top / 914400, (tp.top + tp.height) / 914400
@@ -443,7 +476,7 @@ def fill_external(s, item, bindings):
         if (
             t_box is not None
             and not bindings
-            and all(v is not None and v > 0 for v in (body.left, body.top, body.width, body.height))
+            and all(v is not None and v >= 0 for v in (body.left, body.top, body.width, body.height))
         ):
             b_box = rect(body)
             title_needed_bot = max(
@@ -456,7 +489,8 @@ def fill_external(s, item, bindings):
                 if shift > 0.02:
                     body.top = Inches(b_box[1] + shift)
                     body.height = Inches(b_box[3] - shift)
-        body.text = "\n".join(item["body"])
+        from unit_breaks import bind_units
+        body.text = bind_units("\n".join(item["body"]))
         for p in body.text_frame.paragraphs:
             kit.enable_cjk_line_break(p)
     elif item["body"]:

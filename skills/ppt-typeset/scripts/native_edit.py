@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from lxml import etree as ET
 from deck import NS, RID, relationships, text_of
-from chart_review import compare_cache
+from chart_review import compare_cache, same_number
 
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 X = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -105,7 +105,7 @@ def workbook(data, chart, ref, expected, values):
             if cell is None or cell.get("t", "n") != "n" or cell.find(X + "f") is not None:
                 raise ValueError("Only existing numeric cells without formulas can be edited")
             v = cell.find(X + "v")
-            if v is None or decimal(v.text) != old:
+            if v is None or not same_number(decimal(v.text), old):
                 raise ValueError("Stale or missing workbook value")
             v.text = str(new)
         with ZipFile(target, "w") as out:
@@ -162,7 +162,7 @@ def set_values(z, part, root, shape, op, updates, inbound):
         raise ValueError("Sparse or stale cache")
     for p, o, n in zip(pts, old, values):
         v = p.find(C + "v")
-        if v is None or decimal(v.text) != o:
+        if v is None or not same_number(decimal(v.text), o):
             raise ValueError("Stale chart values")
         v.text = str(n)
     data = workbook(updates[book] if book in updates else z.read(book), tree, ref, old, values)

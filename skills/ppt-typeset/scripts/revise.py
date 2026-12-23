@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from decimal import Decimal
 import json
 import posixpath
 import shutil
@@ -399,6 +400,7 @@ def revise(
     notes=None,
     objects=None,
     strict_impact=False,
+    impact_pages="",
 ):
     guard(output, ".pptx", source, plan, fresh=True)
     if source.suffix.lower() != ".pptx":
@@ -425,6 +427,7 @@ def revise(
     version = identity()
     with ZipFile(source) as z:
         _, pages = index(z)
+        watch = set(parse_slide_list(impact_pages,len(pages))) if impact_pages else set()
         locked = set(parse_slide_list(keep, len(pages))) if keep else set()
         changed_visual: set[int] = set()
         changed_any: set[int] = set()
@@ -464,17 +467,13 @@ def revise(
 
             inbound = native_edit.counts(z)
             data_changes: list[dict] = []
-            edited_ids_by_slide: dict[int, set[int]] = {}
             for number, operations in objects.items():
                 n = int(number)
                 if n in changed_any:
                     raise ValueError("Do not combine slide-wide text and object edits on the same slide")
                 part, root = _get_slide(n)
-                s_edited = edited_ids_by_slide.setdefault(n, set())
                 rels = relationships(z, part)
                 for op in operations:
-                    if isinstance(op, dict) and "id" in op:
-                        s_edited.add(op["id"])
                     if isinstance(op, dict) and {"id", "series", "expected", "values"} <= set(op):
                         shape = native_edit.locate(root, op["id"])
                         c_el = shape.find(".//" + native_edit.C + "chart")
@@ -497,13 +496,15 @@ def revise(
                                         )
                                     )
                                     if valid_nums:
+                                        old_vals = [Decimal(str(x)) for x in old_vals]
+                                        new_vals = [Decimal(str(x)) for x in new_vals]
                                         old_sum = sum(old_vals) if len(old_vals) > 1 else None
                                         new_sum = sum(new_vals) if len(new_vals) > 1 else None
                                         for idx_pt, (ov, nv) in enumerate(zip(old_vals, new_vals)):
                                             if ov != nv:
                                                 cat = pts[idx_pt][0] if idx_pt < len(pts) else ""
                                                 others = [
-                                                    (pts[j][0], new_vals[j])
+                                                    (pts[j][0], old_vals[j], new_vals[j])
                                                     for j in range(len(new_vals))
                                                     if j != idx_pt and j < len(pts)
                                                 ]
@@ -511,6 +512,7 @@ def revise(
                                                     {
                                                         "slide": n,
                                                         "source_kind": "chart",
+                                                        "percent": "%" in (info["series"][s_idx]["label"] + info["title"]),
                                                         "category": cat,
                                                         "old": ov,
                                                         "new": nv,
@@ -634,8 +636,7 @@ def revise(
                         res_z,
                         pages,
                         data_changes,
-                        edited_ids_by_slide,
-                        {int(k) for k in (notes or {}).keys()},
+                        watch=watch,
                     )
             if impact_review:
                 for hit in impact_review:
@@ -691,6 +692,7 @@ def main():
     )
     ap.add_argument("--objects", type=Path, help="Object IDs with scoped text, cell and series edits")
     ap.add_argument("--notes", type=Path, default=None, help='Notes JSON, e.g. {"1":"新讲稿..."}')
+    ap.add_argument("--impact-pages", default="", help="Also check these pages for the same quantities, e.g. 1,3-4")
     ap.add_argument("--keep", default="", help="Additional explicit locks, e.g. 1,3-4")
     ap.add_argument("--engine", choices=["auto", "powerpoint", "libreoffice"], default="auto")
     ap.add_argument("--no-render", action="store_true", help="Structural check only")
@@ -720,6 +722,7 @@ def main():
                 images=images,
                 notes=notes,
                 strict_impact=args.strict_impact,
+                impact_pages=args.impact_pages,
             )
         )
     except (OSError, ValueError, RuntimeError, KeyError) as exc:

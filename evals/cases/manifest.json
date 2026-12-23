@@ -37,7 +37,7 @@
       "domain": "academic_bilingual",
       "title": "中英双语学术短文（模板有界分页 + 宽表 + 单位防断行）",
       "source": "doc_01_bilingual_journal.md",
-      "args": ["--template", "../../skills/doc-typeset/examples/journal.json", "--balance", "--target-pages", "2"],
+      "args": ["--template", "../../skills/doc-typeset/examples/journal.json", "--balance", "--target-pages", "2", "--strict-pages", "--toc", "off"],
       "rubric_focus": ["严格遵守模板字号与页边距", "数字与单位不跨行", "长链接悬挂缩进与公式清晰"]
     },
     {

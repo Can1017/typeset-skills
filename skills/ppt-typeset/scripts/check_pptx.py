@@ -26,7 +26,7 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from chart_review import check_tables
+from chart_review import check_tables, check_chart_statements
 from deck import NS, PRES, index, notes, relationships, text_of, write_json
 from inspect_style import inspect_slides
 from office_check import issues as package_issues
@@ -339,6 +339,7 @@ def audit_pptx(
                 )
 
             body = notes(z, sf)
+            check_chart_statements(items, body, issue)
             has_notes = bool(body)
             timed = bool(DURATION.search(body))
             if require_notes:
@@ -376,44 +377,11 @@ def audit_pptx(
                         }
                     )
 
-    if template_path and template_path.is_file():
-        from example_slides import candidates
-
-        with zipfile.ZipFile(template_path) as tz:
-            t_wh, t_pages = index(tz, allow_empty=True)
-            t_inv = candidates(tz, t_pages, t_wh)
-        has_cover_art = any(r.get("cover_suggested") for rows in t_inv.values() for r in rows)
-        has_edge_art = any(r.get("suggested") for rows in t_inv.values() for r in rows)
-        if has_cover_art or has_edge_art:
-            slide1_items = style["slides"].get("1", [])
-            has_art_s1 = any(
-                re.fullmatch(r"Template art \d+", obj["name"]) or obj["kind"] == "pic"
-                for obj in slide1_items
-            )
-            if has_cover_art and not has_art_s1:
-                issues.append(
-                    {
-                        "slide": 1,
-                        "severity": "warning",
-                        "code": "MISSING_TEMPLATE_ART",
-                        "message": "Template sample slide 1 contains cover/brand artwork not present on slide 1.",
-                    }
-                )
-            elif has_edge_art and len(pages) >= 2:
-                has_edge_any = any(
-                    re.fullmatch(r"Template art \d+", obj["name"])
-                    for idx_k in range(2, len(pages) + 1)
-                    for obj in style["slides"].get(str(idx_k), [])
-                )
-                if not has_edge_any:
-                    issues.append(
-                        {
-                            "slide": 2,
-                            "severity": "warning",
-                            "code": "MISSING_TEMPLATE_ART",
-                            "message": "Template contains recurring edge branding artwork absent from content slides.",
-                        }
-                    )
+    if template_path is not None:
+        from example_slides import missing_art
+        if not template_path.is_file():
+            raise FileNotFoundError(f"Missing reference template: {template_path}")
+        issues.extend(missing_art(template_path, pptx_path))
 
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] == "warning"]

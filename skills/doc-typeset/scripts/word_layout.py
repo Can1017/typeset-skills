@@ -226,7 +226,8 @@ def converter_env(folder):
 
 
 def export_pdf(docx, pdf):
-    binary = shutil.which("soffice") or shutil.which("libreoffice")
+    from doctor import libreoffice_bin
+    binary = libreoffice_bin()
     if not binary:
         raise SystemExit(
             "按 Word 版式导出 PDF 需要在 PATH 中提供 LibreOffice (soffice)"

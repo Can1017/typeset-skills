@@ -11,8 +11,8 @@ uv run evals/benchmark.py --out out/benchmark
 uv run evals/benchmark.py --baseline /path/to/previous-checkout --out out/comparison
 ```
 
-- 第 3 版默认包含 38 项判定：在第 2 版 31 项的基础上，新增改图表后的跨对象变更影响扫描（旧值、派生百分比、差值/余量与演讲备注）、同页图表与指标卡一致性（`CHART_INDICATOR_MISMATCH`）、陌生模板自动装饰保留与缺失校验（`MISSING_TEMPLATE_ART`）、渲染后孤立标点/数字单位跨行/真实重叠检出、Hero 指标与四类原生可编辑图形校验、Word 单位不间断空格绑定以及模板约束下的有界分页优化。对 5 份 Word、3 份 PPT 做包结构检查。正常文本、空格变化、正确证据和未改的演示稿是对照样本。
-- 旧版和新版在独立进程执行，同用本次的示例、故障和包检查器。两边的内容核对、生成和审查命令各自来自被测版本。基线需提供多技能仓库 API，例如 `fd61856`。输出含 `fixed`、`regressed`、提交、工作区状态和样例摘要。候选版出现失败时返回非零。增加或更改判定时更新 SUITE，跨版本只按同名同定义指标比较。
+- 第 4 版默认包含 38 项判定：在第 2 版 31 项的基础上，新增改图表后的跨对象变更影响扫描（旧值、派生百分比、差值/余量与演讲备注）、同页图表与指标卡一致性（`CHART_INDICATOR_MISMATCH`）、陌生模板自动装饰保留与缺失校验（`MISSING_TEMPLATE_ART`）、渲染后孤立标点/数字单位跨行/真实重叠检出、Hero 指标与四类原生可编辑图形校验、Word 单位不间断空格绑定以及模板约束下的有界分页优化。对 5 份 Word、3 份 PPT 做包结构检查。正常文本、空格变化、正确证据和未改的演示稿是对照样本。
+- 旧版和新版在独立进程执行，同用本次的示例、故障和包检查器。两边的内容核对、生成和审查命令各自来自被测版本。基线需提供多技能仓库 API。旧版缺少图示或自动试排接口时，新增项目列作 `unsupported`。用 `9bea8f3` 可验证共同的 31 个项目。输出含 `fixed`、`regressed`、提交、工作区状态和样例摘要。候选版出现失败时返回非零。增加或更改判定时更新 SUITE，跨版本只按同名同定义指标比较。
 - 可选 `--external /path/to/anthropics-skills` 额外对 8 份文件执行外部结构校验。只传入可信的本地检出，命令会执行其中的 Python 代码。验证过的参考版本为 [Anthropic c82f95b](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0)。不会自动下载或将外部工具随技能发布。
 - 包检查不会判断文字是否清楚、论证是否成立或引用是否可信。导出同一页后检查实际版面，使用相同引擎和字体。Word 和 PowerPoint 的本机验证留在发布前，CI 使用 LibreOffice 做跨环境测试。
 
@@ -63,18 +63,23 @@ uv run evals/blind.py runs/local runs/community runs/anthropic --out out/attempt
 
 ## 跨领域难例与模型无关 Rubric 评测（借鉴 PPTEval / WritingBench）
 
-`evals/cases/` 内置 6 组跨领域脱敏难例（3 组 PPT + 3 组中英双语文档），配套 `evals/rubric_eval.py` 提供完全**模型无关**的三步盲评闭环（不绑定任何特定 API Key）：
+使用 `evals/cases/` 的六个公开任务，测试三份 PPT 和三份文档。每次创建新目录。提供原始 Markdown、所有图片、模板、相同的题意和可用时间，记录模型与调整次数。不要把同一份稿件当作两个独立作品。
 
 ```bash
-# 1. 用当前本地 skill 一键生成全部 6 组难例成品（含 PowerPoint / LibreOffice 实渲）
 uv run evals/rubric_eval.py run-local --out out/ours
-
-# 2. 将多个参评目录打包为匿名盲评包（自动提取客观硬指标、渲染 PNG、生成 JUDGE_PROMPT.md 与交互式 compare.html）
 uv run evals/rubric_eval.py prepare --candidate ours=out/ours --candidate baseline=out/baseline --out out/bundle
-
-# 3. 任意 VLM/LLM 或真人审阅者填写 out/bundle/blind/scores_template.json 后，自动解盲并汇总对比表
-uv run evals/rubric_eval.py score --bundle out/bundle --scores out/judge1.json --out out/scorecard.md
+uv run evals/rubric_eval.py score --bundle out/bundle --scores out/reviewer1.json --scores out/reviewer2.json --out out/results.md
 ```
+
+1. `run-local` 要求渲染器成功，`--ppt-engine none` 只用于调试，不能拿缺少 PDF 的结果评分。座位题会另存一次只改图表的反例并检查旧值、派生值和交付告警。原题成品保持一致。双语短文不生成目录，PDF 页数上限为 2。
+2. `prepare` 需要各组完整、同名的 Office 文件和 PDF，检查页数和可比文字。该检查是启发式的。正式比较建议对可信文件加 `--reexport auto` 或 `--reexport libreoffice` 统一重新导出。保存的 `provenance.json` 包含输入摘要、引擎与私有随机种子。同一题完全相同的两组文件仅可用 `--control` 做管线验证。新目录避免旧图混入。
+3. 每轮按候选数量平衡位置，不指定 `--seed` 时随机生成。只发送 `blind/` 给评审，事先检查可见署名和标识。先看页面再展开统计，按题切换同页、点击放大。评审应核对原文、模板、计划和实际渲染，记录页面证据。使用外部独立编辑任务验证可编辑性。
+4. 将 `blind/scores_template.json` 复制到包外，填入唯一评审名、完整的 1 到 5 整数和每个候选的具体证据，保留 `bundle_id`。同一包不允许重复评审名。按案例内维度平均、评审平均、案例等权汇总。不要覆盖原始评分，汇总输出另建同名 Markdown 和 JSON。封存摘要用于发现文件漂移，不能验证评审真实身份或防止包管理人篡改。
+5. 除公开任务外，发布时应另留未参与调参的实际题。建议轮换使用未知方向的母版、渐变照片封面、深色页、跨节学报、带单位的表格和动态分母，并记录首次成功率、人工调整次数和用时。涉及私人模板的实际验收留在本机。
+
+## 版本间变更
+
+Suite 4 加强模板装饰、原生图示和有界试排断言，要求实际分页收敛。当前总数仍为 38 项。指标定义变化后以相同脚本重跑基线。新旧两版输入相同，缺失接口不会等同于通过。
 
 ## 风格沟通回归
 

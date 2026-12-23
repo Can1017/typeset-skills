@@ -16,7 +16,7 @@ from statistics import median
 from zipfile import BadZipFile, ZipFile
 
 import pymupdf
-from build_doc import find_pandoc
+from doc_config import find_pandoc
 from lxml import etree
 
 NUM = re.compile(

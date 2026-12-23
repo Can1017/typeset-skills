@@ -12,7 +12,7 @@ from typing import List, Tuple
 
 from doc_config import ADMONITION_META, FONT_PACKS, find_pandoc, resolve_options
 from md_preprocess import parse_frontmatter, preprocess_admonitions_md
-from typst_render import _visual_len
+from doc_config import _visual_len
 
 # ---------------------------------------------------------------------------
 # Synced Word (.docx) Builder (Pandoc -> python-docx with dynamic TOC & Section Break)
@@ -93,8 +93,13 @@ def build_docx(
     GRAY_HDR = "333333"
     GRAY_RULE = "94A3B8"
     CODE_BG = "FAFAFA"
-    CH_BODY = meta.get("body_font", "").strip() or (fp["docx_body_mac"] if sys.platform == "darwin" else fp["docx_body_win"])
-    CH_HEAD = meta.get("heading_font", "").strip() or (fp["docx_head_mac"] if sys.platform == "darwin" else fp["docx_head_win"])
+    def family(role):
+        if sys.platform.startswith("linux"):
+            return "Noto Serif CJK SC" if fp[f"docx_{role}_win"] == "SimSun" else "Noto Sans CJK SC"
+        return fp[f"docx_{role}_mac" if sys.platform == "darwin" else f"docx_{role}_win"]
+
+    CH_BODY = meta.get("body_font", "").strip() or family("body")
+    CH_HEAD = meta.get("heading_font", "").strip() or family("head")
 
     def new_el(tag: str, **kw):
         el = OxmlElement("w:" + tag)
@@ -790,37 +795,42 @@ def build_docx(
     from reference_layout import format_references
     format_references(d,layout)
     # Bind number + short unit / date spaces with NBSP in Word prose/tables (including cross-run boundaries)
-    _unit_pat = (
-        r"(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
-        r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?![A-Za-z0-9])"
-    )
-    _nbsp_unit_re = re.compile(r"(\d+(?:\.\d+)?) (?=" + _unit_pat + r")")
-    _unit_head_re = re.compile(r"^" + _unit_pat)
-    _sp_unit_head_re = re.compile(r"^ (?=" + _unit_pat + r")")
-    for p in list(d.paragraphs) + [
-        cp for tbl in d.tables for row in tbl.rows for cell in row.cells for cp in cell.paragraphs
-    ]:
+    from unit_breaks import bind_units
+
+    def protect_paragraph(p):
+        # Edit text nodes, not Run.text (which would discard drawings and fields).
         if p.style and p.style.name == "Source Code":
-            continue
-        runs = p.runs
-        for r in runs:
-            if r.text and " " in r.text:
-                updated = _nbsp_unit_re.sub("\\1\u00A0", r.text)
-                if updated != r.text:
-                    r.text = updated
-        for idx_r in range(len(runs) - 1):
-            t1, t2 = runs[idx_r].text or "", runs[idx_r + 1].text or ""
-            if t1.endswith(" ") and re.search(r"\d $", t1) and _unit_head_re.match(t2):
-                runs[idx_r].text = t1[:-1] + "\u00A0"
-            elif re.search(r"\d$", t1) and _sp_unit_head_re.match(t2):
-                runs[idx_r + 1].text = "\u00A0" + t2[1:]
-            elif (
-                idx_r + 2 < len(runs)
-                and re.search(r"\d$", t1)
-                and t2 == " "
-                and _unit_head_re.match(runs[idx_r + 2].text or "")
-            ):
-                runs[idx_r + 1].text = "\u00A0"
+            return
+        nodes = []
+        for run in p.runs:
+            style = run.style.name if run.style else ""
+            if re.search("Verbatim|Code|Hyperlink|Literal", style, re.I):
+                nodes.append(None)
+                continue
+            for child in run._r:
+                if child.tag == qn("w:t"):
+                    nodes.append(child)
+                elif child.tag != qn("w:rPr"):
+                    nodes.append(None)
+        raw = "".join((node.text or "") if node is not None else "\n" for node in nodes)
+        bound = bind_units(raw)
+        offset = 0
+        for node in nodes:
+            if node is None:
+                offset += 1
+            else:
+                length = len(node.text or "")
+                if length:
+                    node.text = bound[offset:offset+length]
+                offset += length
+
+    for p in d.paragraphs:
+        protect_paragraph(p)
+    for tbl in d.tables:
+        for row in tbl.rows:
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    protect_paragraph(p)
     if check_text:
         check_tracked(d, tracked, callout_prefix)
     result = word_layout.inventory(d)

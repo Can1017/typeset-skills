@@ -23,7 +23,11 @@ from pptx.util import Inches
 
 ROOT = Path(__file__).resolve().parents[1]
 EX = ROOT / "skills/doc-typeset/examples"
-SUITE = 3
+SUITE = 4
+EXTENDED = {
+    "slides/impact-scan","slides/indicator-mismatch","slides/template-auto-art",
+    "slides/rendered-qa-gaps","slides/hero-and-diagrams","word/unit-binding-and-audit","word/template-balance",
+}
 
 
 def measure(repo, folder, external):
@@ -212,6 +216,11 @@ def measure(repo, folder, external):
         folder / "zero-out.docx",
     )
 
+    # Old baselines have no --example none or diagram/impact API. Do not
+    # report an unsupported check as a pass or hide a failure on a current build.
+    import inspect
+    if "auto_fit" not in inspect.signature(build).parameters:
+        return scores
     # Suite 3 additions: data impact scan, indicator mismatch, auto template art, rendered QA, hero/diagrams, unit binding, template balance
     import pymupdf
     from inspect_pptx import render_pdf_previews
@@ -276,6 +285,7 @@ def measure(repo, folder, external):
     build(drafts(brief_md), none_branded, source=brief_md, template=tpl_file, example="none")
     scores["slides/template-auto-art"] = (
         not check(auto_branded)
+        and any(sh.name.startswith("Template art ") for sh in Presentation(auto_branded).slides[1].shapes)
         and any(sh.name.startswith("Template art ") for sh in Presentation(auto_branded).slides[0].shapes)
         and "MISSING_TEMPLATE_ART"
         in {i["code"] for i in audit_pptx(none_branded, set(), template_path=tpl_file)["issues"]}
@@ -328,6 +338,9 @@ def measure(repo, folder, external):
     scores["slides/hero-and-diagrams"] = (
         d_plan[0]["indicator_layout"] == "hero"
         and not check(diag_pptx)
+        and len(Presentation(diag_pptx).slides)==5
+        and all(any(sh.name.startswith(prefix) for sh in slide.shapes) for slide, prefix in
+                zip(Presentation(diag_pptx).slides, ("Indicator 1 value", "Diagram Flow Node", "Diagram Milestone", "Diagram Layer", "Diagram Compare Highlight")))
         and audit_pptx(diag_pptx, set())["errors"] == 0
     )
 
@@ -344,12 +357,14 @@ def measure(repo, folder, external):
     )
 
     # 6. Doc bounded template balance
+    balance_sample = put("balanced.md","---\ntitle: Pagination\ntoc: false\n---\n\n" +
+                         "\n\n".join("Record %d. Verify the paragraph." % n for n in range(1,27)))
     scores["word/template-balance"] = not run(
         "tpl_bal.log",
         d / "scripts/build_doc.py",
-        EX / "lesson.md",
+        balance_sample,
         "--template",
-        EX / "seminar.json",
+        EX / "journal.json",
         "--format",
         "pdf",
         "--balance",
@@ -358,6 +373,13 @@ def measure(repo, folder, external):
         "-o",
         folder / "tpl_bal.pdf",
     )
+    if scores["word/template-balance"]:
+        with pymupdf.open(folder / "tpl_bal.pdf") as rendered:
+            spans = [s for b in rendered[0].get_text("dict")["blocks"] for line in b.get("lines",[]) for s in line["spans"] if "Record" in s["text"]]
+            scores["word/template-balance"] = (len(rendered)==1 and bool(spans) and
+                all(abs(s["size"]-11)<.2 for s in spans) and
+                abs(rendered[0].rect.width-612)<.5 and
+                "26." in rendered[0].get_text() and "分页优化通过" in (folder/"tpl_bal.log").read_text(encoding="utf-8"))
     return scores
 
 
@@ -387,14 +409,7 @@ def main():
         scores = measure(args.repo.resolve(), folder, args.external)
         (folder / "scores.json").write_text(json.dumps(scores, indent=2))
         return
-    if (ROOT / "skills/doc-typeset/scripts/office_check.py").read_bytes() != (
-        ROOT / "skills/ppt-typeset/scripts/office_check.py"
-    ).read_bytes():
-        raise ValueError("Standalone validators diverged")
-    if (ROOT / "skills/doc-typeset/scripts/crossrefs.lua").read_bytes() != (
-        ROOT / "skills/ppt-typeset/scripts/crossrefs.lua"
-    ).read_bytes():
-        raise ValueError("Reference filters diverged")
+    subprocess.run([sys.executable,str(ROOT/"scripts/sync_shared.py"),"--check"],check=True)
     report = {
         "suite": SUITE,
         "samples": {f.name: sha256(f.read_bytes()).hexdigest() for f in sorted(EX.glob("*.md"))},
@@ -427,7 +442,11 @@ def main():
         dirty = subprocess.run(
             ["git", "status", "--porcelain"], check=False, capture_output=True, text=True, cwd=root
         ).stdout
+        unsupported = sorted(EXTENDED - scores.keys())
+        if name == "candidate" and unsupported:
+            raise ValueError(f"Candidate missing required checks: {unsupported}")
         report[name] = {
+            "unsupported": unsupported,
             "commit": version or "snapshot",
             "dirty": bool(dirty),
             "passed": sum(scores.values()),
@@ -438,7 +457,8 @@ def main():
     if args.baseline:
         before = set(report["baseline"]["failed"])
         after = set(report["candidate"]["failed"])
-        report.update(fixed=sorted(before - after), regressed=sorted(after - before))
+        common = set(json.loads((folder/"baseline/scores.json").read_text())) & set(scores)
+        report.update(common=len(common),fixed=sorted((before-after) & common), regressed=sorted((after-before) & common))
     (folder / "report.json").write_text(json.dumps(report, indent=2))
     if report["candidate"]["failed"]:
         raise SystemExit(2)

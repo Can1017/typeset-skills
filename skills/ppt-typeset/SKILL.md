@@ -39,7 +39,7 @@ description: >-
 | 原生流程图/时间轴/架构/对比 | 在 `--plan` JSON 里写 `diagram: {"kind": "flow"|"timeline"|"layers"|"compare", ...}`（或调用 `ppt_kit.add_*_diagram()`），直接生成可点击编辑的原生 PowerPoint 形状，避免退化为静态大图 |
 | 比较风格 | `--compare` 输出学术、商务、技术三种预览（支持 `--palette crimson\|swiss_slate\|deep_navy\|forest_jade\|warm_paper\|charcoal_amber` 及 `.typeset.yaml` 预设）。可加 `--sample` 先看高密度页与数据页，再决定全稿样式 |
 | 矢量流程图转原生形状 | 用 `svg2pptx.py diagram.svg -o out/flow.pptx`（或 `svg2pptx.add_svg_diagram()`）把规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状 |
-| 严格套模板 | 用 `extract_template.py` 读母版、固定文字、主题、版式与占位符。`build_slides.py --template` 默认按几何健康度自动择版并启用 `--example auto` 保守保留封面背景与重复边缘校标（需要纯母版传 `--example none`，易溢出陌生模板可加 `--auto-fit` 做最多两轮有界自愈）。按需用 `--slots` 绑定占位符，`--template-text` 明确替换母版旧文；验收时可传 `check_pptx.py --template` 核查装饰保留 |
+| 严格套模板 | 用 `extract_template.py` 读母版、固定文字、主题、版式与占位符。`build_slides.py --template` 默认按几何健康度自动择版并启用 `--example auto` 保守保留封面背景与重复边缘校标（需要纯母版传 `--example none`，易溢出陌生模板可加 `--auto-fit` 做最多两轮几何试排）。按需用 `--slots` 绑定占位符，`--template-text` 明确替换母版旧文；验收时可传 `check_pptx.py --template` 核查装饰保留 |
 | 校标直接放在范例页 | 看 `example_art`，默认 `--example auto` 会保守保留首页纯图/校标和内页重复边缘装饰；指定具体范例页用 `--example N`，封面独有组合或自定义内容区域用 `--plan` 的 `keep_shapes` 和 `region` |
 | 双图或三图判读 | 同一节图片默认一起排。检查图注、可比范围和 `unresolved_images`。需要试排时用 `--image-variants`，强调关键值用 `highlight`，只用已核实的数据 |
 | 只参考配色或图片 | `inspect_style.py` 和 `extract_template.py --sheet` 提取参考。按需调用图像处理函数，避免把原稿内容和旧备注带进新稿 |
@@ -71,6 +71,10 @@ uv run scripts/inspect_pptx.py out/talk.pptx --sheet --out-dir out/preview
 [工作流与限制](references/workflows.md)给出套版、增量修订、视觉对比和输入范围。[可运行示例](examples/demo_deck.py)包含原生图表、三线表和上下标。[实测截图](README.md)用于比较版式。
 
 ## 交付前
+
+- 新文件和讲稿都用未占用路径。陌生模板先检查装饰是否适合复用，若用户只允许母版，用 `--example none`。核对暗底文字、长标题、纵排框、每页标识和数字单位。显式指定 `--layout`、`--slots` 或示例 ID 优先。预计放不下时拆页或精简说明。
+- 讲稿时长在计划的 `seconds` 中填写，`notes` 放讲稿原文。改数使用 `--strict-impact`，其他相关页用 `--impact-pages 1,4-5` 指定。复核 `impact_review` 中的分母、舍入、同页表格及备注，不做全局数字替换。
+- `--verify-render` 可在单套构建前阻断异常。已生成的稿件用 `inspect_pptx.py --strict` 读取实际渲染警告，逐项确认 `MISSING_RENDERED_TEXT`、`LOW_CONTRAST`、`RENDERED_TEXT_OVERLAP`，并查看 `render.json` 中的设计复核项。
 
 1. 每页给出一个明确主题。核对数字来源、统计口径、日期和单位。区分模拟数据与真实观测，缺少数据时不补造。图表优先使用可编辑数据，给图片和图表写清说明。
 2. 默认中英文混排用相同的 `a:latin` 和 `a:ea`，数字可另用西文字体；新建非外部模板稿件时用 `ppt_kit.set_theme_fonts(prs)` 同步写入主题字体以防手改回退。原生模板尊重主题字体。用 `_{ij}` 和 `^{-2}` 表示上下标。优先简明标题、开放留白和清晰的阅读顺序，详见[设计指南](references/design_and_layout.md)。

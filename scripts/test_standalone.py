@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import shutil
+from urllib.parse import unquote
 import subprocess
 import sys
 import tempfile
@@ -12,9 +14,22 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_metadata(dest):
+    for page in dest.rglob("*.md"):
+        text = re.sub(r"^```.*?^```", "", page.read_text(encoding="utf-8"), flags=re.M | re.S)
+        for link in re.findall(r"\]\(([^\s)]+)\)", text):
+            if "://" in link or link.startswith(("mailto:", "#")):
+                continue
+            target = (page.parent / unquote(link.partition("#")[0])).resolve()
+            assert target.is_relative_to(dest.resolve()) and target.exists(), (page.name, link)
+    for name in ("LICENSE", "VERSION"):
+        assert (dest / name).read_bytes() == (ROOT / name).read_bytes()
+
+
 def test_isolated_doc_typeset(sandbox: Path) -> None:
     dest = sandbox / "doc-typeset"
     shutil.copytree(ROOT / "skills/doc-typeset", dest)
+    check_metadata(dest)
     out = sandbox / "doc_out"
     out.mkdir()
     # Run doctor + check_draft + build_doc + office_check completely outside the monorepo
@@ -40,6 +55,7 @@ def test_isolated_doc_typeset(sandbox: Path) -> None:
 def test_isolated_ppt_typeset(sandbox: Path) -> None:
     dest = sandbox / "ppt-typeset"
     shutil.copytree(ROOT / "skills/ppt-typeset", dest)
+    check_metadata(dest)
     out = sandbox / "ppt_out"
     out.mkdir()
     for cmd in (

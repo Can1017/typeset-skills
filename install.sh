@@ -46,12 +46,21 @@ if [ "${#SELECTED[@]}" -eq 0 ]; then
   SELECTED=("${AVAILABLE_SKILLS[@]}")
 fi
 
+doctor_file="$REPO_DIR/shared/doctor.py"
+if [ ! -f "$doctor_file" ]; then
+  for skill in "${SELECTED[@]}"; do
+    if [ -f "$SKILLS_ROOT/$skill/scripts/doctor.py" ]; then
+      doctor_file="$SKILLS_ROOT/$skill/scripts/doctor.py"
+      break
+    fi
+  done
+fi
 if [ "$ACTION" = "doctor" ]; then
   skill_arg="all"
   if [ "${#SELECTED[@]}" -eq 1 ]; then
     skill_arg="${SELECTED[0]}"
   fi
-  python3 "${REPO_DIR}/shared/doctor.py" --skill "${skill_arg}"
+  python3 "$doctor_file" --skill "${skill_arg}"
   exit $?
 fi
 
@@ -133,12 +142,12 @@ for skill in "${SELECTED[@]}"; do
   echo ""
 done
 
-if [ "$ACTION" != "uninstall" ] && [ -f "${REPO_DIR}/shared/doctor.py" ]; then
+if [ "$ACTION" != "uninstall" ] && [ -f "$doctor_file" ]; then
   skill_arg="all"
   if [ "${#SELECTED[@]}" -eq 1 ]; then
     skill_arg="${SELECTED[0]}"
   fi
-  python3 "${REPO_DIR}/shared/doctor.py" --skill "${skill_arg}" || true
+  python3 "$doctor_file" --skill "${skill_arg}" || true
 fi
 
 if [ "$skipped" -ne 0 ]; then

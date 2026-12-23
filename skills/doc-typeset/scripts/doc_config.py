@@ -8,7 +8,7 @@ import re
 import shutil
 from typing import Dict, List, Optional
 
-from typeset_config import load_typeset_config, parse_simple_yaml as _parse_simple_yaml
+from typeset_config import load_typeset_config as load_typeset_config, parse_simple_yaml as _parse_simple_yaml  # noqa: F401
 
 # Each pack gracefully degrades across macOS, Windows, and Linux CI.
 FONT_PACKS: Dict[str, Dict[str, str]] = {
@@ -365,3 +365,15 @@ def bool_opt(val: Optional[str], default: Optional[bool] = None) -> Optional[boo
     return default
 
 
+
+
+def _visual_len(cell_typ: str) -> int:
+    """Estimate visual display width (CJK = 2, ASCII = 1) ignoring Typst markup."""
+    s = re.sub(r"#(?:strong|emph|text|raw)\[([^\]]*)\]", r"\1", cell_typ)
+    s = re.sub(r"\$[^$]*\$", "XXXXXX", s)
+    s = re.sub(r"#footnote\[[^\]]*\]", "", s)
+    s = re.sub(r"[\[\]`*]", "", s).strip()
+    width = 0
+    for ch in s:
+        width += 2 if ord(ch) > 127 else 1
+    return max(width, 2)

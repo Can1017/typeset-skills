@@ -2,7 +2,7 @@
 
 用中文或中英混排的材料制作可编辑的 PowerPoint。既可以从原文生成汇报初稿，也可以套用母版、局部改稿，或只检查已有文件。工具在本机运行。演示稿、备份、讲稿和导图由你保管。
 
-[AI 执行手册](SKILL.md) · [输入与功能边界](references/workflows.md) · [版式指南](references/design_and_layout.md) · [合集安装说明](../../README.md)
+[AI 执行手册](SKILL.md) · [输入与功能边界](references/workflows.md) · [版式指南](references/design_and_layout.md) · [合集安装说明](https://github.com/Can1017/typeset-skills)
 
 ## 先看成品
 
@@ -19,6 +19,8 @@ uv run examples/demo_deck.py -o out/demo.pptx
 uv run scripts/check_pptx.py out/demo.pptx --delivery --report out/check.json
 uv run scripts/inspect_pptx.py out/demo.pptx --sheet --out-dir out/preview
 ```
+
+环境诊断只检查工具和字体的可用性。首次导出仍可能需要系统授权。请保存新稿到空闲路径，PPT 与配套讲稿文件会一起检查。随包提供 [版本号](VERSION) 和 [MIT 授权](LICENSE)。
 
 ## 从文档到汇报
 
@@ -46,6 +48,19 @@ uv run scripts/build_slides.py report.docx --template school.pptx --layout 1:2 -
 ![技术版](docs/technical.jpg)
 
 命令按段落或页面抽取原句，生成供编辑的初稿。请核对 `.script.json` 中的摘录、页码、表格、讲稿、建议秒数与备选提问。PDF 中的图表以源页图保留，不推测原数据。脚本不会替你判断因果关系或资料可信度。
+
+## 初稿、试排和交付
+
+```bash
+uv run scripts/build_slides.py report.md --template school.pptx -o out/first.pptx
+uv run scripts/check_pptx.py out/first.pptx --template school.pptx --delivery
+uv run scripts/inspect_pptx.py out/first.pptx --sheet --strict --out-dir out/review
+uv run scripts/build_slides.py report.md --template school.pptx --auto-fit --verify-render -o out/final.pptx
+```
+
+第一条只指定模板。工具会尝试复用原生母版、横排标题、封面图片和重复标识。样例页有敏感图片时，先用 `--example none` 禁止自动复制。`--auto-fit` 最多两轮检查文本框几何关系。`--verify-render` 在写入单套成品前调用本机渲染器，严重结构问题或渲染警告会中止交付。请看实际页面，核对角落标识、裁切、标题、每个数字和页脚。
+
+主指标加图表可用 `indicator_layout: "hero"`。可编辑流程、时间轴、架构和方案比较的输入见[原生数据和图示](references/native_and_data.md)。更新图表后用 `--strict-impact` 检查潜在旧值，需要时用 `--impact-pages 1,4-5` 加查其他页。模型判断统计口径和是否要修改，脚本不会擅自改写未选对象。
 
 ## 用现成模板做图文对照
 

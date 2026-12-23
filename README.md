@@ -88,6 +88,14 @@ typeset-skills/
 - [PowerPoint 示例页装饰、图组与关键数字](skills/ppt-typeset/references/workflows.md#图片和示例页)
 - [与个人开发者技能做同题实测](evals/README.md#开发者技能对照)
 
+## 使用前
+
+当前开发版为 `1.0.0-rc.2`，尚未发布正式版。每个技能都自带 [版本号](VERSION)、许可证和诊断脚本。初次运行需要安装依赖。请在新的输出路径创建成品，保留原稿与手改版。`doctor.py` 用于发现环境缺项，实际渲染请按各技能的交付流程执行。
+
+- Word 严格控制页数可用 `--balance --target-pages 2 --strict-pages`。要求同版时明确选择 Word 或 LibreOffice 导出。
+- PPT 陌生模板先用 `--template` 试排，正式稿可以加 `--verify-render`。局部改数加 `--strict-impact`，需要关联其他页时用 `--impact-pages`。
+- 发布检查涵盖结构、人工核对、Office 渲染与盲评。只有同题证据可比较，回归通过率不表示审美高低。
+
 ## 安装方式（支持按需单独下载）
 
 ### 方式一：使用 `skills` CLI 单独安装指定技能（推荐）
@@ -120,6 +128,8 @@ bash install.sh --uninstall all    # 仅移除指向本仓库的软链
 
 # Windows (PowerShell)
 powershell -ExecutionPolicy Bypass -File .\install.ps1 all
+powershell -ExecutionPolicy Bypass -File .\install.ps1 ppt-typeset -Doctor
+powershell -ExecutionPolicy Bypass -File .\install.ps1 ppt-typeset -Uninstall
 ```
 
 ### 方式三：Git Sparse Checkout 仅拉取单个技能目录
@@ -128,7 +138,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 all
 # 示例：只下载 skills/ppt-typeset
 git clone --filter=blob:none --no-checkout https://github.com/Can1017/typeset-skills.git
 cd typeset-skills
-git sparse-checkout set skills/ppt-typeset install.sh
+git sparse-checkout set skills/ppt-typeset
 git checkout
 bash install.sh ppt-typeset
 ```
@@ -156,6 +166,6 @@ bash install.sh ppt-typeset
 - [Word 修订和读者审阅](skills/doc-typeset/references/revisions.md)
 - [PPT 公式、图表与多版式](skills/ppt-typeset/README.md)
 - [自动对照与匿名读者评测](evals/README.md)：
-  - 确定性回归（Suite 3，38 项）：`uv run evals/benchmark.py --out out/benchmark`
+  - 确定性回归（Suite 4，38 项）：`uv run evals/benchmark.py --out out/benchmark`
   - 跨领域难例与模型无关 Rubric 评测包：`uv run evals/rubric_eval.py run-local --out out/local` 后运行 `uv run evals/rubric_eval.py prepare ...`
 - **开源协议**：[MIT License](LICENSE) · 变更记录见 [CHANGELOG.md](CHANGELOG.md) · 贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)

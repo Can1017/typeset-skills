@@ -6,7 +6,7 @@ import subprocess
 from io import BytesIO
 from zipfile import ZipFile
 
-from build_doc import find_pandoc
+from doc_config import find_pandoc
 from lxml import etree
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"

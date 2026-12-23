@@ -19,12 +19,14 @@ import ppt_kit as kit
 import image_pages
 import data_layout
 import slide_layouts as layouts_api
-from deck import guard, index, save_deck, write_json
+from deck import guard, index, save_deck
+from new_outputs import new_outputs
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER as PH
 from pptx.util import Inches
 from sources import drafts
 from story import configure
+from slide_text import wrap_prose as wrap_prose
 from structured import materialize, readable
 
 STYLES = ("academic", "business", "technical")
@@ -130,64 +132,6 @@ def inherit(prs, layout, item, slots):
     return s, layouts_api.fill_external(s, item, slots)
 
 
-_UNIT_TOKEN_RE = re.compile(
-    r"\d+(?:\.\d+)?[ \u00A0]?(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
-    r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?![A-Za-z0-9])"
-)
-
-
-def wrap_prose(text, width, size):
-    """Break dense CJK lines at phrase boundaries without splitting number+unit or stranding punctuation."""
-    import unicodedata
-
-    def extent(s):
-        return sum(1 if unicodedata.east_asian_width(c) in "WF" else 0.53 for c in s)
-
-    limit = (width - 0.12) * 72 / size
-    if not re.search(r"[\u3400-\u9fff]", text):
-        return text
-    lines = []
-    while extent(text) > limit:
-        protected = [(m.start(), m.end()) for m in _UNIT_TOKEN_RE.finditer(text)]
-
-        def inside_protected(pos, spans=protected):
-            return any(a < pos < b for a, b in spans)
-
-        cuts = [
-            m.end()
-            for m in re.finditer(r"[。！？，；、]", text)
-            if limit * 0.42 <= extent(text[: m.end()]) <= limit and not inside_protected(m.end())
-        ]
-        if not cuts:
-            # Fallback: break before a protected number+unit token or safe character boundary
-            pos = 0
-            acc = 0.0
-            for idx_c, ch in enumerate(text):
-                acc += 1 if unicodedata.east_asian_width(ch) in "WF" else 0.53
-                if acc > limit:
-                    pos = idx_c
-                    break
-            if pos <= 0 or pos >= len(text) - 1:
-                break
-            for a, b in protected:
-                if a < pos < b and a > 0:
-                    pos = a
-                    break
-            while pos > 1 and text[pos] in "，。！？；：、）】》」』”’":
-                pos -= 1
-            if pos <= 1 or extent(text[pos:]) < 1.5:
-                break
-            lines.append(text[:pos])
-            text = text[pos:]
-            continue
-        point = cuts[-1]
-        if extent(text[point:]) < 3 and len(cuts) > 1:
-            point = cuts[-2]
-        lines.append(text[:point])
-        text = text[point:]
-    return "\n".join(lines + [text])
-
-
 def _template_accent(template_path: Path) -> str | None:
     return kit.extract_template_brand_color(template_path)
 
@@ -222,6 +166,10 @@ def evidence(slide, item, rect, palette=None):
 
         pal = dict(palette or kit.PALETTE_DEFAULT)
         pal["primary"] = accent
+        if item.get("canvas_color") or (item.get("ink") and str(data_layout.contrast(kit.RGBColor.from_string(item["ink"]))) == "000000"):
+            pal.update(dark=kit.RGBColor.from_string(item["ink"]), body=kit.RGBColor.from_string("E4ECF4"),
+                       slate=kit.RGBColor.from_string("B5CEE3"), rule=kit.RGBColor.from_string("7997AD"),
+                       canvas=kit.RGBColor.from_string(item.get("canvas_color","142030")), night=True)
         render_diagram(slide, item["diagram"], rect, pal)
     elif "figure" in item:
         image_pages.picture(slide, item["figure"], rect, item)
@@ -284,6 +232,20 @@ def evidence(slide, item, rect, palette=None):
                 chart.category_axis.tick_labels.font.size = Pt(12)
         if item.get("emphasize"):
             data_layout.highlight_chart(chart, item, accent)
+        if item.get("canvas_color"):
+            ink = kit.RGBColor.from_string(item["ink"])
+            chart.font.color.rgb = ink
+            if chart.has_title:
+                for para in chart.chart_title.text_frame.paragraphs:
+                    for run in para.runs:
+                        run.font.color.rgb = ink
+            if item["chart"]["kind"] not in ("pie", "doughnut"):
+                for axis in (chart.category_axis, chart.value_axis):
+                    axis.tick_labels.font.color.rgb = ink
+                if chart.plots[0].has_data_labels:
+                    chart.plots[0].data_labels.font.color.rgb = ink
+            if chart.has_legend:
+                chart.legend.font.color.rgb = ink
 
 
 def speech(item, seconds):
@@ -296,7 +258,8 @@ def speech(item, seconds):
             for row in item["indicators"]
         )
     if item.get("script"):
-        return f"建议 {seconds} 秒\n{item['script']}\n\n来源　{source}"
+        script = re.sub(r"^\s*建议\s*\d+\s*秒[。.:：\s]*", "", item["script"])
+        return f"建议 {seconds} 秒\n{script}\n\n来源　{source}"
     title = item["title"]
     lines = item["body"]
     question = f"「{title}」的结论适用于哪些条件？"
@@ -390,8 +353,9 @@ def _auto_fit_pass(path: Path, source: Path, template: Path | None) -> int:
                             touched = True
         if not touched:
             break
-        trial = path.with_name(path.stem + ".autofit.pptx")
-        try:
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(dir=path.parent) as work:
+            trial = Path(work) / "trial.pptx"
             save_deck(prs, trial, source, template)
             if not pkg_check(trial):
                 new_rep = audit_pptx(trial, set(), require_notes=False)
@@ -404,8 +368,6 @@ def _auto_fit_pass(path: Path, source: Path, template: Path | None) -> int:
                     trial.replace(path)
                     fixed_slides += len({i["slide"] for i in target_issues})
                     continue
-        finally:
-            trial.unlink(missing_ok=True)
         break
     return fixed_slides
 
@@ -426,6 +388,7 @@ def build(
     template_text=None,
     example=None,
     tone="auto",
+    verify_engine=None,
 ):
     if tone not in data_layout.TONES:
         raise ValueError("Invalid tone")
@@ -435,14 +398,18 @@ def build(
         raise ValueError("--layout requires --template")
     if (example is not None or any("example" in e for e in entries)) and not template:
         raise ValueError("Example pages require --template")
+    from ppt_theme import dark_background
+    verify_art = example != "none"
     prs = template_deck(template) if template else Presentation()
     if template:
         from template_text import update_master_text
-        from example_slides import candidates, decorate, pick_auto_example
+        from example_slides import candidates, decorate, pick_auto_example, cover_region
 
         with ZipFile(template) as z:
             wh, pages = index(z, allow_empty=True)
             inventory = candidates(z, pages, wh)
+        branded_cover, branded_body = layouts_api.branded_layouts(prs)
+        uniform_dark = all(dark_background(l) is not None for m in prs.slide_masters for l in m.slide_layouts)
         auto_example_enabled = (
             example in (None, "auto")
             and not layout
@@ -555,6 +522,11 @@ def build(
             if selected is not None and auto_keep:
                 item["example"] = selected
                 item["keep_shapes"] = auto_keep
+                if role == "cover" and "region" not in item:
+                    region, ink = cover_region([r for r in inventory[selected] if r["id"] in auto_keep], wh)
+                    if region:
+                        item["region"] = region
+                        item.setdefault("ink", ink)
                 if n == 1:
                     print(
                         f"Auto-preserved template artwork from sample slide {selected} (shape IDs {auto_keep}); pass --example none to disable."
@@ -585,8 +557,17 @@ def build(
             ):
                 raise ValueError("Use one or two [value, label] pairs on a text-only slide")
         bindings_requested = bool(slots.get(str(n), slots.get("default", {})))
+        branded = None
+        if template and not selected and auto_example_enabled:
+            branded = branded_cover if role == "cover" else branded_body
+            if branded is not None:
+                if role == "cover" and "region" not in item:
+                    W,H = wh
+                    item["region"] = [W*.06,H*.32,W*.82,max(2.6,H*.39)]
+                if "table" in item or "chart" in item:
+                    item.setdefault("visual","top")
         visual = bool(
-            selected
+            selected or branded is not None or (template and uniform_dark and not bindings_requested and not layouts.get(str(n), layout))
             or "indicators" in item
             or "diagram" in item
             or (item["tone"] != "auto" and not bindings_requested and not item.get("metrics"))
@@ -624,11 +605,16 @@ def build(
                     native = (
                         layouts_api.match_layout(prs, choice)
                         if choice
-                        else image_pages.visual_layout(prs)
+                        else (branded if branded is not None else image_pages.visual_layout(prs))
                     )
                 else:
                     native = builtins["picture" if image_pages.images(item) else "content"]
                 slide = prs.slides.add_slide(native)
+            if template and (surface_color := dark_background(native)):
+                item.setdefault("ink","FFFFFF")
+                item["canvas_color"] = str(surface_color)
+                if "accent" not in item and str(data_layout.contrast(colors["primary"])) == "FFFFFF":
+                    item["accent"] = "9BDCFD"
             rect = image_pages.compose(prs, slide, item, role, colors["primary"], wrap_prose)
         elif template:
             native = layouts_api.choose(prs, item, role, layouts.get(str(n), layout))
@@ -672,12 +658,25 @@ def build(
         )
     sidecar = path.with_suffix(".script.json")
     guard(sidecar, ".json", source, template, fresh=True)
-    save_deck(prs, path, source, template)
-    if auto_fit:
-        repaired = _auto_fit_pass(path, source, template)
-        if repaired:
-            print(f"Auto-fit refined layout geometry on {repaired} slide(s).")
-    write_json(sidecar, plan, source, template)
+    guard(path, ".pptx", source, template, fresh=True)
+    with new_outputs(path, sidecar) as (deck, script):
+        save_deck(prs, deck, source, template)
+        if auto_fit:
+            repaired = _auto_fit_pass(deck, source, template)
+            if repaired:
+                print(f"Auto-fit refined layout geometry on {repaired} slide(s).")
+        if verify_engine:
+            from inspect_pptx import inspect
+            from check_pptx import audit_pptx
+
+            audit = audit_pptx(deck, set(), template_path=template if verify_art else None)
+            failures = [i for i in audit["issues"] if i["severity"]=="error" or
+                        i["code"] in {"CHART_INDICATOR_MISMATCH","MISSING_TEMPLATE_ART","CHART_TABLE_MISMATCH"}]
+            rendered = inspect(deck, deck.parent / "preview", verify_engine, sheet=False)
+            failures.extend(rendered["issues"] + rendered["warnings"])
+            if failures:
+                raise ValueError(f"Rendered delivery check failed: {failures[:6]}")
+        script.write_text(json.dumps(plan, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     return plan
 
 
@@ -739,6 +738,7 @@ def main():
         action="store_true",
         help="Run up to 2 bounded post-build reflow passes to resolve overflow or placeholder overlap",
     )
+    ap.add_argument("--verify-render", action="store_true", help="Render staged deck using --engine and block delivery on visual errors or warnings")
     ap.add_argument("--sample", action="store_true", help="Compare only dense and data-heavy pages")
     ap.add_argument("--bibliography", type=Path, help="Local BibTeX for citation display only")
     ap.add_argument(
@@ -748,6 +748,8 @@ def main():
     )
     ap.add_argument("--engine", choices=("auto", "powerpoint", "libreoffice"), default="auto")
     args = ap.parse_args()
+    if args.verify_render and (args.compare or args.compare_tones or args.image_variants):
+        ap.error("--verify-render requires a single deck")
     if sum(map(bool, (args.template, args.style, args.compare))) > 1:
         ap.error("Choose one of --style, --template and --compare")
     if (args.layouts or args.layout or args.slots or args.template_text) and not args.template:
@@ -938,6 +940,7 @@ def main():
             palette=eff_palette,
             seconds=args.seconds,
             auto_fit=args.auto_fit,
+            verify_engine=args.engine if args.verify_render else None,
         )
         print(
             f"{len(entries)} slides, verify extracts and citations in {args.output.with_suffix('.script.json')}"
@@ -945,4 +948,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError) as error:
+        raise SystemExit(str(error)) from None

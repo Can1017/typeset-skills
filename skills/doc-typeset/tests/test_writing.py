@@ -135,7 +135,7 @@ def test_short(root):
             "---\npreset: notes\n---\n\n" + content + "这是一页简短的讲义。\n",
             encoding="utf-8",
         )
-        dest = root / "子目录" / "讲义.v2"
+        dest = root / "子目录" / ("讲义.v2" if content else "讲义.v3")
         run(BUILD, path, "-o", dest)
         pdf, word = read(dest)
         assert len(pdf) == 1 and "目录" not in pdf[0] and "一页简短" in pdf[0]
@@ -194,7 +194,7 @@ def test_citations(root):
     assert not next(
         p for p in word.paragraphs if p.text == "参考文献"
     ).paragraph_format.page_break_before
-    err = run(BUILD, EX / "reading_note.md", "--format", "docx", "-o", dest, ok=False)
+    err = run(BUILD, EX / "reading_note.md", "--format", "docx", "-o", root / "missing_bib", ok=False)
     assert "--bibliography" in err.stderr
     assert "library-missing" in run(CHECK, EX / "reading_note.md").stdout
     numeric = root / "numeric"
@@ -215,7 +215,7 @@ def test_citations(root):
     invalid = root / "missing.md"
     invalid.write_text("# A\n\nMissing [@missingkey].\n", encoding="utf-8")
     assert "key-missing" in run(CHECK, invalid, "--bibliography", bib).stdout
-    result = run(BUILD, invalid, "--bibliography", bib, "-o", dest, ok=False)
+    result = run(BUILD, invalid, "--bibliography", bib, "-o", root / "unresolved", ok=False)
     assert "missingkey" in result.stderr
     assert before == [dest.with_suffix(ext).read_bytes() for ext in (".pdf", ".docx")]
     run(BUILD, invalid, "--csl", root / "invalid.csl", ok=False)

@@ -180,7 +180,7 @@ def main():
     try:
         keys = None
         if args.bibliography:
-            from build_doc import find_pandoc
+            from doc_config import find_pandoc
 
             library = args.bibliography.expanduser().resolve()
             if not library.is_file():

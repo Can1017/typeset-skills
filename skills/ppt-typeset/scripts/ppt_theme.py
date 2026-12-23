@@ -92,8 +92,6 @@ def get_palette(name: str = "crimson") -> dict:
     return dict(PALETTES[key])
 
 
-
-
 def load_typeset_config(start_dir: Optional[Path] = None, section: str = "ppt") -> dict[str, str]:
     """Load optional ~/.config/typeset-skills/config.yaml and nearest project .typeset.yaml defaults."""
     return _load_cfg(start_dir, section=section)
@@ -142,8 +140,6 @@ def set_theme_fonts(
     return updated
 
 
-
-
 _OFFICE_STOCK_ACCENTS = {"4472C4", "5B9BD5", "4F81BD", "156082", "0F9ED5"}
 
 
@@ -155,6 +151,63 @@ def _is_distinctive_accent(hex_val: str) -> bool:
     sat = (hi - lo) / hi if hi else 0.0
     lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
     return sat >= 0.35 and 22 <= lum <= 190
+
+
+def _banner_colors(z, parts):
+    """Only sample wide layout decorations, never a user's content photos."""
+    from io import BytesIO
+    from PIL import Image
+    from deck import relationships, NS, box
+
+    colors = Counter()
+    seen = set()
+    size = ET.fromstring(z.read("ppt/presentation.xml")).find("p:sldSz", NS)
+    if size is None:
+        return colors
+    width = int(size.get("cx")) / 914400
+    for part in parts:
+        if not part.startswith("ppt/slideLayouts/"):
+            continue
+        links = relationships(z, part)
+        for shape in ET.fromstring(z.read(part)).findall(".//p:pic", NS):
+            region = box(shape)
+            blip = shape.find("p:blipFill/a:blip", NS)
+            if not region or region["w"] < width * 0.65 or blip is None:
+                continue
+            kind, path = links.get(blip.get("{%s}embed" % NS["r"]), ("", None))
+            if kind != "image" or path in seen or len(seen) >= 8:
+                continue
+            seen.add(path)
+            try:
+                with Image.open(BytesIO(z.read(path))) as im:
+                    if im.width * im.height > 16_000_000:
+                        continue
+                    pixels = im.convert("RGBA")
+                    for y in (0.025, 0.055, 0.94, 0.975):
+                        for i in range(1, 40):
+                            r, g, b, a = pixels.getpixel((int(im.width * i / 40), int(im.height * y)))
+                            value = f"{r:02X}{g:02X}{b:02X}"
+                            if a > 210 and _is_distinctive_accent(value):
+                                colors[value] += 1
+            except (OSError, Image.DecompressionBombError):
+                continue
+    return colors
+
+
+def dark_background(layout):
+    """Return a known solid dark fill, or None for photo and scheme backgrounds."""
+    import data_layout
+
+    for obj in (layout, layout.slide_master):
+        bg = obj._element.xpath("./p:cSld/p:bg")
+        if bg:
+            values = obj._element.xpath("./p:cSld/p:bg/p:bgPr/a:solidFill/a:srgbClr/@val")
+            if values and re.fullmatch("[a-fA-F0-9]{6}", values[0]):
+                value = RGBColor.from_string(values[0])
+                if str(data_layout.contrast(value)) == "FFFFFF":
+                    return value
+            break
+    return None
 
 
 def extract_template_brand_color(template_path: Path) -> str | None:
@@ -191,10 +244,14 @@ def extract_template_brand_color(template_path: Path) -> str | None:
         ]
         for part in scan_parts:
             root = ET.fromstring(z.read(part))
-            for fill in root.findall(f".//{{{DRAWINGML_NS}}}solidFill/{{{DRAWINGML_NS}}}srgbClr"):
+            for fill in root.findall(f".//{{*}}spPr/{{{DRAWINGML_NS}}}solidFill/{{{DRAWINGML_NS}}}srgbClr"):
                 val = (fill.get("val") or "").upper()
                 if _is_distinctive_accent(val) and val not in _OFFICE_STOCK_ACCENTS:
                     shape_colors[val] += 1
+        if not shape_colors:
+            colors = _banner_colors(z, scan_parts)
+            if colors and colors.most_common(1)[0][1] >= 5:
+                return colors.most_common(1)[0][0]
     if shape_colors:
         return shape_colors.most_common(1)[0][0]
     return theme_accent

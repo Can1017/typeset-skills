@@ -1,6 +1,6 @@
 # doc-typeset
 
-> 本技能隶属于 [typeset-skills](../../README.md) 仓库，可独立下载使用，也可与姊妹技能 [ppt-typeset](../ppt-typeset/README.md) 一同安装。
+> 本技能隶属于 [typeset-skills](https://github.com/Can1017/typeset-skills) 仓库，可独立下载使用，也可与姊妹技能 [ppt-typeset](https://github.com/Can1017/typeset-skills/tree/main/skills/ppt-typeset) 一同安装。
 
 面向中文与中英双语的写作与排版工具：输入一段需求、Markdown 稿件或参考范文，交付适合打印阅读的 **PDF** 与可编辑 **Word（DOCX）**。既可作为本地 CLI 独立使用，也可安装为 Agent Skill 供 AI 自动撰稿、校对并排版。
 
@@ -14,6 +14,18 @@
 
 可以直接说「写给跨专业读者，少用术语，每节先讲结论，版面像一本小册子」。只给任务、没有说明风格时，助手会先问一次。回复「你来定」即可按文体得到一份措辞自然、层次清楚的成稿。原样填表或只改错字时保留原格式。直接运行命令不会弹出问题。
 
+## 交付规则
+
+先给新稿一个未占用的名字。输出 DOCX、PDF、PNG 或版式 JSON 中任一目标已存在时，构建会停止。保留手工编辑版，下一轮改用新文件名。环境诊断只检查依赖，实际打开样稿才能确认分页和字体。
+
+有页数上限时，可在 Mac 上按下面的方式让 Word 试排，并在超页时拒绝交付。只需看初稿时可去掉 `--strict-pages`，再检查 `TARGET_PAGES_EXCEEDED`。如果单位要求固定段距和表格内距，使用 `--balance-scope locked`。详见[分页与限制](references/advanced.md#试排分页)。
+
+```bash
+uv run scripts/build_doc.py examples/lesson.md --template examples/journal.json --pdf-engine word --balance --target-pages 2 --strict-pages -o out/lesson-reviewed
+```
+
+默认 Typst 优化的是 PDF。需要 Word 和 PDF 来自同一次试排时，选 `--pdf-engine word` 或 `--pdf-engine libreoffice`。随包提供 [MIT 授权](LICENSE) 和 [版本号](VERSION)。
+
 ## 快速开始
 
 依赖 [uv](https://docs.astral.sh/uv/) 与 [Pandoc](https://pandoc.org/installing.html)（Linux 建议预装 `fonts-noto-cjk` 与 `fonts-stix`；系统或用户字体目录中的霞鹜文楷会自动识别）。
@@ -26,6 +38,7 @@ npx skills add Can1017/typeset-skills --skill doc-typeset
 git clone https://github.com/Can1017/typeset-skills.git
 cd typeset-skills
 bash install.sh doc-typeset
+cd skills/doc-typeset
 
 # 3. 环境自检并试跑内置示例（在 doc-typeset 目录内运行）
 uv run scripts/doctor.py
@@ -160,7 +173,7 @@ uv run scripts/inspect_pdf.py new.pdf --baseline old.pdf --report check.json --o
 
 ## 从文档制作汇报
 
-另装 [ppt-typeset](../ppt-typeset/README.md) 后，在其目录执行 `uv run scripts/build_slides.py /abs/report.docx --seconds 360 -o /abs/talk.pptx`。也可直接使用 Markdown 原稿。保留讲稿文件以检查原文出处，随后在目标引擎中检查版面。
+另装 [ppt-typeset](https://github.com/Can1017/typeset-skills/tree/main/skills/ppt-typeset) 后，在其目录执行 `uv run scripts/build_slides.py /abs/report.docx --seconds 360 -o /abs/talk.pptx`。也可直接使用 Markdown 原稿。保留讲稿文件以检查原文出处，随后在目标引擎中检查版面。
 
 ## 在 Word 里接受、拒绝修改和查看批注
 

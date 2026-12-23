@@ -30,9 +30,7 @@ def _find_bin(*names: str, extra: tuple[Path, ...] = ()) -> str | None:
 
 def _cmd_version(binary: str, flag: str = "--version") -> str:
     try:
-        res = subprocess.run(
-            [binary, flag], check=False, capture_output=True, text=True, timeout=10
-        )
+        res = subprocess.run([binary, flag], check=False, capture_output=True, text=True, timeout=10)
         out = (res.stdout or res.stderr).strip().splitlines()
         return out[0][:80] if out else ""
     except (OSError, subprocess.TimeoutExpired):
@@ -71,6 +69,18 @@ def _detect_cjk_fonts() -> list[str]:
     return found
 
 
+def libreoffice_bin():
+    return _find_bin(
+        "soffice",
+        "libreoffice",
+        extra=tuple(
+            Path(root) / "LibreOffice/program/soffice.exe"
+            for key in ("ProgramFiles", "ProgramFiles(x86)")
+            if (root := os.getenv(key))
+        ),
+    )
+
+
 def diagnose(skill: str = "auto") -> dict:
     if skill == "auto":
         here = Path(__file__).resolve()
@@ -86,16 +96,12 @@ def diagnose(skill: str = "auto") -> dict:
     pandoc_bin = _find_bin(
         "pandoc",
         extra=(
-            *(
-                (Path(os.environ["PANDOC_BIN"]),)
-                if os.environ.get("PANDOC_BIN")
-                else ()
-            ),
+            *((Path(os.environ["PANDOC_BIN"]),) if os.environ.get("PANDOC_BIN") else ()),
             home / ".local/bin/pandoc",
             Path("/opt/homebrew/bin/pandoc"),
         ),
     )
-    soffice_bin = _find_bin("soffice", "libreoffice")
+    soffice_bin = libreoffice_bin()
     mmdc_bin = _find_bin("mmdc")
     has_ppt_app = Path("/Applications/Microsoft PowerPoint.app").is_dir()
     has_word_app = Path("/Applications/Microsoft Word.app").is_dir()
@@ -145,9 +151,7 @@ def diagnose(skill: str = "auto") -> dict:
     )
     if skill in ("ppt-typeset", "all"):
         renderer = (
-            "Microsoft PowerPoint.app"
-            if has_ppt_app
-            else (f"LibreOffice ({soffice_bin})" if soffice_bin else "none")
+            "Microsoft PowerPoint.app" if has_ppt_app else (f"LibreOffice ({soffice_bin})" if soffice_bin else "none")
         )
         add(
             "ppt_renderer",
@@ -182,6 +186,7 @@ def diagnose(skill: str = "auto") -> dict:
         "skill": skill,
         "platform": platform.platform(),
         "ready": not missing_required,
+        "scope": "detection only; no document was rendered",
         "checks": checks,
     }
 
@@ -195,6 +200,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
+        print("Environment detection only. Export a sample to verify the renderer.")
         print(f"typeset-skills doctor ({report['skill']}) — {report['platform']}")
         for c in report["checks"]:
             tag = {"ok": "[OK]  ", "missing": "[FAIL]", "optional": "[OPT] "}[c["status"]]

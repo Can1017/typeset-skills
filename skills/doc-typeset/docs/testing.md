@@ -1,6 +1,6 @@
 # 怎样验证一次修改
 
-从仓库根目录执行。测试在临时目录创建输入与成品，不依赖私人文档。安装 Pandoc 和中文字体。验证 LibreOffice 分页时确保 PATH 下有 soffice。在安装了 Word 的 Mac 上，可在 test_advanced.py 的命令前加 `CN_TEST_WORD=1` 运行本机 Word 验收。
+从 `skills/doc-typeset` 或单独下载的 `doc-typeset` 目录执行。测试在临时目录创建输入与成品，不依赖私人文档。安装 Pandoc 和中文字体。验证 LibreOffice 分页时确保 PATH 下有 soffice。在安装了 Word 的 Mac 上，可在 test_advanced.py 的命令前加 `CN_TEST_WORD=1` 运行本机 Word 验收。
 
 ```bash
 uv run --with python-docx --with typst --with pymupdf --with pypdf --with pypdfium2 --with pillow python tests/run_smoke_tests.py
@@ -21,6 +21,8 @@ uv run --with python-docx --with typst --with pymupdf --with pillow python tests
 
 [写作与原模板测试](../tests/test_review.py)覆盖本地证据、修订差异、模板图像与奇偶页、非法输入、目录误跳、提示框标签和复用目录清理。
 
+在装好依赖的环境中，执行 `python tests/test_release.py`，验证已有同名成品保护、先通过后拒绝时的候选选择、强制分页上限、行内代码和单位保护。
+
 ## 在新机器上验收
 
 1. 按 [README](../README.md) 生成两版讲义，核对标题对齐、颜色和代码。运行[实例页](examples.md)中的范文预览。
@@ -35,4 +37,4 @@ uv run --with python-docx --with typst --with pymupdf --with pillow python tests
 
 ## 完整性与跨技能回归
 
-在 doc-typeset 目录运行 `uv run tests/test_integrity.py`，覆盖原生修订、批注、拒绝覆盖、表格换列、文样与私有暂存目录。在完整仓库中还可运行[跨版本对照与匿名读者评测](../../../evals/README.md)。
+在 doc-typeset 目录运行 `uv run tests/test_integrity.py`，覆盖原生修订、批注、拒绝覆盖、表格换列、文样与私有暂存目录。在完整仓库中还可运行[跨版本对照与匿名读者评测](https://github.com/Can1017/typeset-skills/tree/main/evals)。

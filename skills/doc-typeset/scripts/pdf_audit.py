@@ -50,12 +50,6 @@ def internal_page(link, names, total):
 
 _CLOSING_PUNCT = set("，。！？；：、）】》」』”’")
 _OPENING_PUNCT = set("（【《「『“‘")
-_SPLIT_UNIT_HEAD_RE = re.compile(
-    r"^(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
-    r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?=$|[\s，。！？；：、）】》」』”’.,;:])"
-)
-
-
 def chinese_line_issues(blocks):
     for block in blocks:
         lines = block.get("lines", [])
@@ -75,16 +69,10 @@ def chinese_line_issues(blocks):
 
 
 def split_number_unit_issues(blocks):
-    for block in blocks:
-        lines = block.get("lines", [])
-        for a, b in zip(lines, lines[1:]):
-            spans_ab = a.get("spans", []) + b.get("spans", [])
-            if any(re.search("math|mono|courier|menlo|consolas", s["font"], re.I) for s in spans_ab):
-                continue
-            ta = "".join(s["text"] for s in a.get("spans", [])).strip()
-            tb = "".join(s["text"] for s in b.get("spans", [])).strip()
-            if ta and tb and re.search(r"\d$", ta) and _SPLIT_UNIT_HEAD_RE.match(tb):
-                yield f"数字与单位跨行（{ta[-8:]} / {tb[:8]}）"
+    from unit_breaks import split_units
+
+    for value in split_units(blocks):
+        yield f"数字与单位跨行（{value}）"
 
 
 def table_collision(page, blocks):

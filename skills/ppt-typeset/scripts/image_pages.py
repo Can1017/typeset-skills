@@ -62,7 +62,8 @@ def visual_layout(prs):
     def cost(layout):
         content = [p for p in layout.placeholders if p.placeholder_format.type not in META]
         titles = [p for p in content if p.placeholder_format.type in TITLES]
-        if not titles:
+        from slide_layouts import vertical
+        if not titles or vertical(layout):
             return 99
         p = titles[0]
         return (12 if (p.top or 0) > prs.slide_height * 0.23 else 0) + len(content)

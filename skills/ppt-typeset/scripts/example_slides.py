@@ -42,18 +42,13 @@ def candidates(z, pages, wh):
                 continue
             if any((t.text or "").strip() for t in shape.findall(".//a:t", NS)):
                 continue
-            if any(
-                shape.find(".//" + x, NS) is not None
-                for x in ("p:ph", "a:fld", "a:hlinkClick", "a:hlinkHover")
-            ):
+            if any(shape.find(".//" + x, NS) is not None for x in ("p:ph", "a:fld", "a:hlinkClick", "a:hlinkHover")):
                 continue
             refs = [(key, v) for el in shape.iter() for key, v in el.attrib.items() if key.startswith(R)]
             if any(key != R + "embed" or rels.get(v, ("",))[0] != "image" for key, v in refs):
                 continue
             if any(
-                not rels[v][1]
-                .lower()
-                .endswith((".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"))
+                not rels[v][1].lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"))
                 for _, v in refs
             ):
                 continue
@@ -68,9 +63,7 @@ def candidates(z, pages, wh):
             area_ratio = (w * h) / slide_area if slide_area else 0.0
             edge = min(x, y, wh[0] - x - w, wh[1] - y - h) < min(wh) * 0.12
             shape_type = shape.find(".//a:prstGeom", NS)
-            colors = tuple(
-                c.get("val") for c in shape.iter() if c.tag.endswith(("}srgbClr", "}schemeClr"))
-            )
+            colors = tuple(c.get("val") for c in shape.iter() if c.tag.endswith(("}srgbClr", "}schemeClr")))
             sig = (
                 shape.tag,
                 tuple(media),
@@ -88,6 +81,9 @@ def candidates(z, pages, wh):
                     name=nv.get("name", ""),
                     bbox_in=bounds,
                     signature=sig,
+                    fingerprint=sha256(repr(sig).encode()).hexdigest(),
+                    fill=next((c.get("val") for c in shape.findall("./p:spPr/a:solidFill/a:srgbClr", NS)), None),
+                    raster=bool(media),
                     grouped=is_grp,
                     is_pic=is_pic,
                     area_ratio=round(area_ratio, 4),
@@ -107,7 +103,8 @@ def candidates(z, pages, wh):
                 slide_num == first_visible
                 and (
                     row["suggested"]
-                    or (is_pic and area_ratio >= 0.35)
+                    or ((is_pic or row["raster"]) and area_ratio >= 0.35)
+                    or (row["fill"] and area_ratio >= 0.30 and row["bbox_in"]["h"] >= wh[1] * 0.85)
                     or (cover_edge and (is_pic or area_ratio >= 0.01))
                 )
             )
@@ -179,3 +176,53 @@ def decorate(z, slide, page, inventory, keep):
         else:
             shapes._spTree.insert_element_before(obj, "p:extLst")
     return keep
+
+
+def cover_region(rows, wh):
+    """Use a side panel next to a full-height photograph, clear of corner logos."""
+    from data_layout import contrast, rgb
+
+    width, height = wh
+    for row in rows:
+        rect, fill = row["bbox_in"], row.get("fill")
+        if not fill or rect["h"] < height * 0.85 or not 0.32 * width <= rect["w"] <= 0.78 * width:
+            continue
+        left = max(0, rect["x"]) + 0.38
+        right = min(width, rect["x"] + rect["w"]) - 0.38
+        if right - left >= 3:
+            return [left, height * 0.30, right - left, max(2.5, height * 0.38)], str(contrast(rgb(fill)))
+    return None, None
+
+
+def missing_art(template, output):
+    """Compare per-slide media, geometry and paint against viable sample layouts."""
+    from zipfile import ZipFile
+    from deck import index
+
+    with ZipFile(template) as z:
+        size, pages = index(z, allow_empty=True)
+        inv = candidates(z, pages, size)
+    cover, cover_ids = pick_auto_example(pages, inv, "cover")
+
+    def expected(num, ids):
+        return {r["fingerprint"] for r in inv.get(num, []) if r["id"] in ids}
+
+    front = expected(cover, cover_ids or [])
+    patterns = [expected(num, [r["id"] for r in rows if r["suggested"]]) for num, rows in inv.items() if num != cover]
+    patterns = [pat for pat in patterns if pat]
+    if not front and not patterns:
+        return
+    with ZipFile(output) as z:
+        size, pages = index(z)
+        actual = candidates(z, pages, size)
+    for i, page in enumerate(p for p in pages if not p["hidden"]):
+        n = page["slide"]
+        keys = {r["fingerprint"] for r in actual[n]}
+        required = [front] if i == 0 and front else patterns
+        if required and not any(pat <= keys for pat in required):
+            yield dict(
+                slide=n,
+                severity="warning",
+                code="MISSING_TEMPLATE_ART",
+                message="Review missing or relocated template artwork on this slide.",
+            )

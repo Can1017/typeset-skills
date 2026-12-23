@@ -9,6 +9,15 @@ permissions:
   contents: read
 
 jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test junction ownership in an isolated user directory
+        shell: pwsh
+        run: ./scripts/test_install.ps1
+
   quality-and-standalone:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -56,6 +65,7 @@ jobs:
           .venv/bin/python tests/test_real_templates.py
           .venv/bin/python tests/test_references.py
           .venv/bin/python tests/test_improvements.py
+          .venv/bin/python tests/test_release.py
 
   test-ppt-typeset:
     runs-on: ubuntu-latest
@@ -84,6 +94,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: Install a common renderer and Pandoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-impress fonts-noto-cjk fonts-liberation
+          uv run --python 3.12 --with pypandoc-binary python -c 'import os, pypandoc, shutil; print("PANDOC_BIN=" + shutil.copy2(pypandoc.get_pandoc_path(), os.path.join(os.environ["RUNNER_TEMP"], "typeset-pandoc")))' >> "$GITHUB_ENV"
       - name: Check fixed examples and deliberate faults
         run: |
           uv run --python 3.12 evals/benchmark.py --out out/benchmark

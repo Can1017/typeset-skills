@@ -10,19 +10,22 @@
 
 ## 本地验证命令
 
+先安装 uv、Pandoc、中文字体和 PowerPoint 或 LibreOffice Impress。Word 的跨平台验证另需 LibreOffice Writer。修改 `shared/`、`LICENSE` 或 `VERSION` 后运行 `python3 scripts/sync_shared.py`。版本号同时更新 `pyproject.toml`。用新目录保存测试输出。Windows 安装器的链接归属检查由 `scripts/test_install.ps1` 在临时用户目录执行。
+
 ```bash
 # 1. 静态检查与共享同步检查
 uvx ruff check skills/ evals/ shared/ scripts/
 python3 scripts/sync_shared.py --check
 
 # 2. 双技能测试与孤立单包沙箱测试
-uv run --with pytest --with python-pptx --with python-docx --with pillow --with pymupdf --with matplotlib --with lxml pytest -q skills/ppt-typeset/tests evals
-python3 scripts/test_standalone.py
+uv run --no-project --with pytest --with python-pptx --with python-docx --with pillow --with pymupdf --with matplotlib --with lxml --with typst --with defusedxml --with pypandoc-binary pytest -q skills/ppt-typeset/tests evals
+uv run --no-project --with python-pptx --with python-docx --with pillow --with pymupdf --with typst --with defusedxml python scripts/test_standalone.py
+(cd skills/doc-typeset && for f in tests/*.py; do uv run --no-project --with python-docx --with typst --with pymupdf --with pillow --with pypdf --with pypdfium2 --with defusedxml python "$f" || exit 1; done)
 
-# 3. 回归基准（Suite 3）
+# 3. 回归基准（Suite 4）
 uv run evals/benchmark.py --out /tmp/typeset-bench
 ```
 
 ## 添加新评测案例
 
-将脱敏后的原稿、最小素材与任务说明放入 `evals/cases/`，并运行 `uv run evals/rubric_eval.py run-local --out /tmp/eval-run` 验证端到端构建与客观指标采集。请勿提交含个人隐私或未授权版权的真实模板文件。
+将脱敏后的原稿、最小素材与任务说明放入 `evals/cases/`，并运行 `uv run evals/rubric_eval.py run-local --out /tmp/eval-run` 验证端到端构建，再按 [评测说明](evals/README.md) 准备独立的参评稿与盲评包。请勿提交含个人隐私或未授权版权的真实模板文件。

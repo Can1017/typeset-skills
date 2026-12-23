@@ -10,6 +10,7 @@ import tempfile
 from typing import Dict, List, Optional
 
 from doc_config import (
+    _visual_len,
     FONT_PACKS,
     _prepend_typst_font,
     discover_user_font_paths,
@@ -28,18 +29,6 @@ from md_preprocess import (
 # ---------------------------------------------------------------------------
 # Universal Smart Three-Line Table Formatter (Typst)
 # ---------------------------------------------------------------------------
-
-def _visual_len(cell_typ: str) -> int:
-    """Estimate visual display width (CJK = 2, ASCII = 1) ignoring Typst markup."""
-    s = re.sub(r"#(?:strong|emph|text|raw)\[([^\]]*)\]", r"\1", cell_typ)
-    s = re.sub(r"\$[^$]*\$", "XXXXXX", s)
-    s = re.sub(r"#footnote\[[^\]]*\]", "", s)
-    s = re.sub(r"[\[\]`*]", "", s).strip()
-    width = 0
-    for ch in s:
-        width += 2 if ord(ch) > 127 else 1
-    return max(width, 2)
-
 
 def _is_numeric_cell(cell_typ: str) -> bool:
     s = re.sub(r"#(?:strong|emph)\[([^\]]*)\]", r"\1", cell_typ)
@@ -310,6 +299,7 @@ def build_pdf(
     citation_args=(),
     crossrefs=False,
     compact=False,
+    balance_scope="all",
     section_tight: Optional[Dict[int, str]] = None,
 ) -> None:
     import typst
@@ -387,11 +377,11 @@ def build_pdf(
     leading = "1.30em"
     text_edges = ""
     heading_gaps = [(36, 18), (26, 13), (20, 10)]
-    if compact == "gentle":
+    if not profile and compact == "gentle":
         heading_gaps = [(32, 16), (23, 11), (18, 9)]
         leading = "1.24em"
         par_spacing = "1.37em" if first_indent != "0pt" else "1.59em"
-    elif compact:
+    elif not profile and compact:
         heading_gaps = [(29, 14), (21, 10), (16, 8)]
         leading = "1.18em"
         par_spacing = "1.32em" if first_indent != "0pt" else "1.50em"
@@ -403,6 +393,9 @@ def build_pdf(
         text_edges = "top-edge: 0.8em, bottom-edge: -0.2em,"
         leading = f"{max(0, height-size):.3f}pt"
     tpl_gap_scale = (0.85 if compact == "gentle" else (0.72 if compact else 1.0)) if profile else 1.0
+    table_scale = tpl_gap_scale if balance_scope != "paragraphs" else 1.0
+    if balance_scope == "tables":
+        tpl_gap_scale = 1.0
     if "before" in body_style or "after" in body_style:
         space = max(body_style.get("before", 0),body_style.get("after", 0)) * tpl_gap_scale
         par_spacing = f"({leading} + {space:.2f}pt)"
@@ -744,11 +737,11 @@ def build_pdf(
     quote_ink="black" if eff_callout_style=="plain" else 'rgb("#2C313A")'
     # Keep number + short unit / date tokens indivisible in Typst without mutating extracted text
     unit_keep_rule = (
-        r'#show regex("\d+(?:\.\d+)?[ ]?(?:(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt)\b|'
-        r'[%‰]|米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)"): it => box(it)'
+        r'#show regex("\d+(?:\.\d+)?[ ]?(?:(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt)(?-u:\b)|'
+        r'[%‰]|米|厘米|毫米|千米|公里|克|千克|秒|分钟|分|时|天|年|月|日|倍|人|个|次|元)"): it => box(it)'
     )
-    tbl_pad_y = round(5.0 * tpl_gap_scale, 2) if profile else 5
-    fig_gap = round(16.0 * tpl_gap_scale, 2) if profile else 16
+    tbl_pad_y = round(5.0 * table_scale, 2) if profile else 5
+    fig_gap = 16
     h1_above = round(profile.get("h1", {}).get("before", heading_gaps[0][0]) * tpl_gap_scale, 2)
     h1_below = round(profile.get("h1", {}).get("after", heading_gaps[0][1]) * tpl_gap_scale, 2)
     h2_above = round(profile.get("h2", {}).get("before", heading_gaps[1][0]) * tpl_gap_scale, 2)

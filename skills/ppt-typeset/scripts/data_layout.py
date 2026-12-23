@@ -7,6 +7,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE
 from pptx.util import Inches
 import ppt_kit as kit
+from unit_breaks import bind_units
 
 TONES = ("auto", "plain", "vivid")
 rgb = RGBColor.from_string
@@ -26,9 +27,7 @@ def validate(item):
     ):
         raise ValueError("Select row, rail, hero or auto for indicators")
     if item.get("indicator_layout") == "rail" and (
-        "chart" not in item
-        or not isinstance(item.get("indicators"), list)
-        or len(item["indicators"]) > 3
+        "chart" not in item or not isinstance(item.get("indicators"), list) or len(item["indicators"]) > 3
     ):
         raise ValueError("The indicator rail supports one to three indicators next to a chart")
     if item.get("indicator_layout") == "hero" and (
@@ -40,20 +39,13 @@ def validate(item):
             raise ValueError("primary requires indicators")
     else:
         rows = item["indicators"]
-        if (
-            not isinstance(rows, list)
-            or not 1 <= len(rows) <= 4
-            or "highlight" in item
-            or "metrics" in item
-        ):
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 4 or "highlight" in item or "metrics" in item:
             raise ValueError("Provide one to four indicators without highlight or focus")
         for row in rows:
             if (
                 not isinstance(row, dict)
                 or not {"value", "label"} <= set(row) <= {"value", "label", "detail"}
-                or not all(
-                    isinstance(t, str) and t.strip() and not set("\r\n\t") & set(t) for t in row.values()
-                )
+                or not all(isinstance(t, str) and t.strip() and not set("\r\n\t") & set(t) for t in row.values())
             ):
                 raise ValueError("Each indicator needs a one-line value, label and optional detail")
         primary = item.get("primary", 1)
@@ -253,7 +245,8 @@ def metric_hero(s, item, bounds, ink, accent, unit_length):
     primary = rows[primary_idx]
     secondaries = [(i, r) for i, r in enumerate(rows) if i != primary_idx]
     has_media = any(k in item for k in ("chart", "table", "figure", "gallery", "code", "diagram"))
-    col_w = w * (0.34 if has_media else 0.92)
+    longest = max(unit_length(r["label"] + r.get("detail", "")) for r in rows)
+    col_w = w * (min(0.45, max(0.34, longest * 0.12 / w)) if has_media else 0.92)
     if has_media and (w < 7.8 or h < 2.8):
         raise ValueError("Use row indicators or a larger region for hero layout")
     band = item.get("surface") == "band"
@@ -268,10 +261,20 @@ def metric_hero(s, item, bounds, ink, accent, unit_length):
     hero_h = min(2.45, h * (0.54 if secondaries else 0.72))
     val_h = min(1.38, hero_h * 0.62)
     val_pt = min(64.0, (inner_w - 0.06) * 66 / max(unit_length(primary["value"]), 1.0), val_h * 56)
-    val_pt = max(24.0, val_pt)
+    if val_pt < 24:
+        raise ValueError("Hero value would not fit at 24 pt. Use shorter units or a wider region.")
     sh_val = kit.add_textbox(
-        s, left, y + 0.08, inner_w, val_h, primary["value"], val_pt, hero_ink,
-        bold=True, valign=MSO_ANCHOR.MIDDLE, line_spacing=1.0,
+        s,
+        left,
+        y + 0.08,
+        inner_w,
+        val_h,
+        primary["value"],
+        val_pt,
+        hero_ink,
+        bold=True,
+        valign=MSO_ANCHOR.MIDDLE,
+        line_spacing=1.0,
     )
     sh_val.name = f"Indicator {primary_idx + 1} value"
     sh_val.text_frame.auto_size = MSO_AUTO_SIZE.NONE
@@ -279,9 +282,20 @@ def metric_hero(s, item, bounds, ink, accent, unit_length):
 
     lbl_top = y + 0.08 + val_h + 0.04
     lbl_pt = min(18.0, (inner_w - 0.06) * 66 / max(unit_length(primary["label"]), 1.0))
+    if lbl_pt < 12 and unit_length(primary["label"]) * 12 > inner_w * 124:
+        raise ValueError("Hero label is too long for two lines")
     sh_lbl = kit.add_textbox(
-        s, left, lbl_top, inner_w, 0.42, primary["label"], max(12.0, lbl_pt), normal,
-        bold=True, valign=MSO_ANCHOR.TOP, line_spacing=1.08,
+        s,
+        left,
+        lbl_top,
+        inner_w,
+        0.42,
+        primary["label"],
+        max(12.0, lbl_pt),
+        normal,
+        bold=True,
+        valign=MSO_ANCHOR.TOP,
+        line_spacing=1.08,
     )
     sh_lbl.name = f"Indicator {primary_idx + 1} label"
     sh_lbl.text_frame.auto_size = MSO_AUTO_SIZE.NONE
@@ -289,10 +303,20 @@ def metric_hero(s, item, bounds, ink, accent, unit_length):
     cursor_y = lbl_top + 0.44
     if primary.get("detail"):
         det_pt = min(13.5, (inner_w - 0.06) * 66 / max(unit_length(primary["detail"]), 1.0))
+        if unit_length(primary["detail"]) * 10.5 > inner_w * 128:
+            raise ValueError("Hero detail is too long for two lines")
         sh_det = kit.add_textbox(
-            s, left, cursor_y, inner_w, 0.36, primary["detail"], max(10.5, det_pt),
-            normal if band else kit.PALETTE_DEFAULT["muted"],
-            bold=False, valign=MSO_ANCHOR.TOP, line_spacing=1.15,
+            s,
+            left,
+            cursor_y,
+            inner_w,
+            0.36,
+            primary["detail"],
+            max(10.5, det_pt),
+            normal if band or item.get("canvas_color") else kit.PALETTE_DEFAULT["muted"],
+            bold=False,
+            valign=MSO_ANCHOR.TOP,
+            line_spacing=1.15,
         )
         sh_det.name = f"Indicator {primary_idx + 1} detail"
         sh_det.text_frame.auto_size = MSO_AUTO_SIZE.NONE
@@ -301,7 +325,11 @@ def metric_hero(s, item, bounds, ink, accent, unit_length):
     if secondaries:
         cursor_y = max(cursor_y + 0.14, y + hero_h)
         kit.add_rule(
-            s, left, cursor_y, inner_w * 0.92, h=0.014,
+            s,
+            left,
+            cursor_y,
+            inner_w * 0.92,
+            h=0.014,
             color=normal if band else kit.PALETTE_DEFAULT["rule"],
         )
         cursor_y += 0.18
@@ -310,22 +338,44 @@ def metric_hero(s, item, bounds, ink, accent, unit_length):
         for idx_s, (orig_i, row) in enumerate(secondaries):
             sy = cursor_y + idx_s * step
             v_pt = min(24.0, (inner_w * 0.48) * 66 / max(unit_length(row["value"]), 1.0), step * 36)
-            v_pt = max(14.0, v_pt)
+            if v_pt < 14.0:
+                raise ValueError("Secondary indicator is too long. Use shorter units or fewer indicators.")
             val_w = min(inner_w * 0.50, max(1.15, unit_length(row["value"]) * v_pt / 64.0 + 0.24))
             sh_sv = kit.add_textbox(
-                s, left, sy, val_w, min(0.46, step * 0.72), row["value"], v_pt, normal,
-                bold=True, valign=MSO_ANCHOR.MIDDLE, line_spacing=1.0,
+                s,
+                left,
+                sy,
+                val_w,
+                min(0.46, step * 0.72),
+                row["value"],
+                v_pt,
+                normal,
+                bold=True,
+                valign=MSO_ANCHOR.MIDDLE,
+                line_spacing=1.0,
             )
             sh_sv.name = f"Indicator {orig_i + 1} value"
             sh_sv.text_frame.auto_size = MSO_AUTO_SIZE.NONE
-            l_text = row["label"] + (f" · {row['detail']}" if row.get("detail") else "")
+            l_text = bind_units(row["label"])
+            if row.get("detail"):
+                l_text += ("\n" if step >= 0.76 else " · ") + bind_units(row["detail"])
             l_w = max(0.8, inner_w - val_w - 0.08)
-            l_pt = min(13.0, (l_w - 0.04) * 66 / max(unit_length(l_text), 1.0))
+            l_pt = min(13.0, (l_w - 0.04) * 66 / max(max(map(unit_length, l_text.splitlines())), 1.0))
             sh_sl = kit.add_textbox(
-                s, left + val_w + 0.08, sy, l_w, min(0.46, step * 0.72), l_text,
-                max(10.0, l_pt), normal if band else kit.PALETTE_DEFAULT["body"],
-                bold=False, valign=MSO_ANCHOR.MIDDLE, line_spacing=1.12,
+                s,
+                left + val_w + 0.08,
+                sy,
+                l_w,
+                max(0.34, step * 0.86),
+                l_text,
+                max(11.5, l_pt),
+                normal if band or item.get("canvas_color") else kit.PALETTE_DEFAULT["body"],
+                bold=False,
+                valign=MSO_ANCHOR.MIDDLE,
+                line_spacing=1.12,
             )
             sh_sl.name = f"Indicator {orig_i + 1} label"
             sh_sl.text_frame.auto_size = MSO_AUTO_SIZE.NONE
+            if unit_length(l_text) * max(11.5, l_pt) > (l_w - 0.06) * 68 * max(1, int(step * 60 / 13)):
+                raise ValueError("Secondary indicator too long. Use shorter labels or a separate slide.")
     return (col_w + 0.28) if has_media else h

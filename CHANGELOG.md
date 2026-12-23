@@ -3,6 +3,14 @@
 All notable changes to `typeset-skills` are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased (1.0.0-rc.2)
+
+- Stage fresh outputs and protect existing artifacts, including trial decks, evaluation inputs and non-owned installation links. Ship each skill with its own license, version and diagnostics.
+- Keep the accepted Word document together with its PDF. Add spacing policies, strict page ceilings, inline code protection and CJK unit handling.
+- Review edited notes and table cells, optional related pages, decimal rounding, changing denominators and numeric chart caches. Detect additional mismatched indicators.
+- Preserve split photo covers, check template artwork per page, avoid vertical layouts during automatic selection and offer optional pre-publication rendering. Improve dark backgrounds, long labels and bound flow connectors.
+- Add Suite 4 comparisons, strict paired evaluation bundles, interactive page review, reproducible controls and Windows junction tests. New builds require unused output paths. See the two skill guides for limits.
+
 ## [1.0.0-rc.1] - 2026-12-23
 
 ### Added
@@ -14,6 +22,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Standard Packaging & Evaluation**: MIT `LICENSE`, `pyproject.toml` (`ruff` + `pytest` gates), `shared/` single-source sync (`scripts/sync_shared.py`), self-contained `doctor.py` in each skill, `install.sh` (`--update` / `--uninstall` / `--doctor`), Windows `install.ps1`, standalone sandbox verification (`scripts/test_standalone.py`), Suite 3 benchmark (38 checks), and model-agnostic `evals/rubric_eval.py` + `evals/cases/`.
 
 ### Changed
-- Refactored `skills/doc-typeset/scripts/build_doc.py` (2,831 lines -> 446 lines) into `doc_config.py`, `md_preprocess.py`, `typst_render.py`, `docx_render.py`, and `build_doc.py` with full import compatibility.
-- Refactored `skills/ppt-typeset/scripts/ppt_kit.py` into `ppt_theme.py`, `ppt_assets.py`, and `ppt_kit.py` with full re-exports.
+- Refactored `skills/doc-typeset/scripts/build_doc.py` (2,831 lines -> 446 lines) into `doc_config.py`, `md_preprocess.py`, `typst_render.py`, `docx_render.py`, and `build_doc.py` with the original builder functions re-exported.
+- Refactored `skills/ppt-typeset/scripts/ppt_kit.py` into `ppt_theme.py`, `ppt_assets.py`, and `ppt_kit.py` with the public helpers re-exported.
 - Fixed all `B023` closure-capture, `PLW1510`, `F401`, and `F841` lint findings across the repository.

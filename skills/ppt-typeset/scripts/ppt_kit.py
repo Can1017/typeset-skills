@@ -27,6 +27,7 @@ from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
 from deck import atomic
+from unit_breaks import bind_units
 from ppt_assets import (  # noqa: F401
     clean_watermark_alpha,
     composite_cover_scrim,
@@ -104,7 +105,7 @@ def style_run(
     if font_mode == "serif":
         run.font.name = serif_font
         set_run_fonts(run, serif_font, serif_font, baseline=baseline)
-    elif font_mode == "num":
+    elif font_mode == "num" and not re.search(r"[\u3400-\u9fff]", run.text):
         run.font.name = num_font
         set_run_fonts(run, num_font, sans_font, baseline=baseline)
     else:
@@ -604,7 +605,7 @@ def add_three_line_table(
             col = accent if ri in hl else PALETTE_DEFAULT["dark"]
             append_formatted_text(
                 p,
-                val,
+                bind_units(val),
                 font_size,
                 col,
                 bold=(ri == 0 or ri in hl or ci in cc),
@@ -880,27 +881,27 @@ def open_for_incremental_edit(
 
 def add_flow_diagram(slide, x: float, y: float, w: float, h: float, nodes: Sequence[dict], *, palette: Optional[dict] = None) -> None:
     """Add a native editable horizontal/serpentine workflow diagram."""
-    from diagrams import render_flow
+    from diagrams import render_diagram
 
-    render_flow(slide, {"kind": "flow", "nodes": list(nodes)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+    render_diagram(slide, {"kind": "flow", "nodes": list(nodes)}, (x, y, w, h), palette or PALETTE_DEFAULT)
 
 
 def add_timeline_diagram(slide, x: float, y: float, w: float, h: float, events: Sequence[dict], *, palette: Optional[dict] = None) -> None:
     """Add a native editable horizontal milestone timeline."""
-    from diagrams import render_timeline
+    from diagrams import render_diagram
 
-    render_timeline(slide, {"kind": "timeline", "events": list(events)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+    render_diagram(slide, {"kind": "timeline", "events": list(events)}, (x, y, w, h), palette or PALETTE_DEFAULT)
 
 
 def add_layers_diagram(slide, x: float, y: float, w: float, h: float, layers: Sequence[dict], *, palette: Optional[dict] = None) -> None:
     """Add a native editable stacked system architecture diagram."""
-    from diagrams import render_layers
+    from diagrams import render_diagram
 
-    render_layers(slide, {"kind": "layers", "layers": list(layers)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+    render_diagram(slide, {"kind": "layers", "layers": list(layers)}, (x, y, w, h), palette or PALETTE_DEFAULT)
 
 
 def add_compare_diagram(slide, x: float, y: float, w: float, h: float, columns: Sequence[dict], *, palette: Optional[dict] = None) -> None:
     """Add a native editable multi-column comparison diagram."""
-    from diagrams import render_compare
+    from diagrams import render_diagram
 
-    render_compare(slide, {"kind": "compare", "columns": list(columns)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+    render_diagram(slide, {"kind": "compare", "columns": list(columns)}, (x, y, w, h), palette or PALETTE_DEFAULT)

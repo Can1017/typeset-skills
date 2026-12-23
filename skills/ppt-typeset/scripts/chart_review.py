@@ -4,12 +4,46 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from io import BytesIO
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from deck import RID, related, relationships, text_of
+
+
+def same_number(a, b):
+    """Ignore only the last representational digit of a numeric Excel cell."""
+    a, b = Decimal(str(a)), Decimal(str(b))
+    if not (a.is_finite() and b.is_finite()):
+        return False
+    if a == b:
+        return True
+    if a == a.to_integral_value() and b == b.to_integral_value():
+        return False
+    return abs(a - b) <= max(abs(a), abs(b)) * Decimal("2e-16")
+
+
+def matches_display(shown, exact):
+    if not (shown.is_finite() and exact.is_finite()):
+        return False
+    if same_number(shown, exact):
+        return True
+    with localcontext() as ctx:
+        ctx.prec = max(34, min(1000, exact.adjusted() - shown.as_tuple().exponent + 4))
+        try:
+            return exact.quantize(Decimal(1).scaleb(shown.as_tuple().exponent), rounding=ROUND_HALF_UP) == shown
+        except InvalidOperation:
+            return False
+
+
+def category_in(category, text):
+    key = normal(category)
+    if not key:
+        return False
+    left = r"(?<!\d)" if key[0].isdigit() else (r"(?<![a-z])" if key[0].isascii() else "")
+    right = r"(?!\d)" if key[-1].isdigit() else (r"(?![a-z])" if key[-1].isascii() else "")
+    return re.search(left + re.escape(key) + right, normal(text)) is not None
 
 
 def points(series, name):
@@ -49,8 +83,7 @@ def compare_cache(wb, chart, problems):
     """Only handle simple one-column references. Do not evaluate workbook formulas."""
     links = relationships(wb, "xl/workbook.xml")
     sheets = {
-        s.get("name"): links[s.attrib[RID]][1]
-        for s in ET.fromstring(wb.read("xl/workbook.xml")).findall(".//{*}sheet")
+        s.get("name"): links[s.attrib[RID]][1] for s in ET.fromstring(wb.read("xl/workbook.xml")).findall(".//{*}sheet")
     }
     strings = []
     if "xl/sharedStrings.xml" in wb.NameToInfo:
@@ -86,7 +119,7 @@ def compare_cache(wb, chart, problems):
             actual = loaded[sheet].get(coord)
             if actual is not None and cached != actual:
                 try:
-                    if Decimal(actual) == Decimal(cached):
+                    if same_number(actual, cached):
                         continue
                 except InvalidOperation:
                     pass
@@ -94,7 +127,7 @@ def compare_cache(wb, chart, problems):
 
 
 def normal(s):
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s)).casefold()
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s)).casefold().replace("−", "-")
 
 
 UNIT = {
@@ -140,9 +173,7 @@ def check_tables(items, issue):
                     continue
                 for i, header in enumerate(table[0][1:], 1):
                     title = re.sub(r"\([^)]*\)$", "", normal(header))
-                    if title in (label, "示例" + label, "实测" + label) and all(
-                        len(row) > i for row in rows.values()
-                    ):
+                    if title in (label, "示例" + label, "实测" + label) and all(len(row) > i for row in rows.values()):
                         candidates.append((rows, i, header))
             if len(candidates) != 1:
                 continue
@@ -151,9 +182,7 @@ def check_tables(items, issue):
                 if not category or not value:
                     continue
                 original = rows[normal(category)][i]
-                field = re.fullmatch(
-                    r"([-+]?\d+(?:,\d{3})*(?:\.\d+)?)([a-z%\u3400-\u9fff]*)", normal(original)
-                )
+                field = re.fullmatch(r"([-+]?\d+(?:,\d{3})*(?:\.\d+)?)([a-z%\u3400-\u9fff]*)", normal(original))
                 if not field:
                     continue
                 a, b = unit(original) or unit(header), unit(series["label"]) or unit(chart["title"])
@@ -164,7 +193,7 @@ def check_tables(items, issue):
                     x, y = Decimal(field[1].replace(",", "")), Decimal(value)
                     if a == "%" and b == "%" and x == 100 * y:
                         continue
-                    if x != y and abs(x - y) >= Decimal("0.5").scaleb(x.as_tuple().exponent):
+                    if not matches_display(x, y):
                         issue(
                             "CHART_TABLE_MISMATCH",
                             f"{header} · {category}: table {original}, chart {value}",
@@ -215,7 +244,7 @@ def check_indicator_chart_consistency(items, issue):
         if not val_txt or not label_txt:
             continue
         num, raw_unit = _extract_leading_number(val_txt)
-        if num is None or raw_unit in ("%", "‰"):
+        if num is None or raw_unit == "‰":
             continue
         # Skip indicators explicitly describing differences, totals, ratios, or counts
         if re.search(r"差|合计|总计|平均|占比|比例|余|空位|total|sum|avg|diff|gap", label_txt):
@@ -226,14 +255,12 @@ def check_indicator_chart_consistency(items, issue):
                 continue
             series = chart["series"][0]
             chart_unit = unit(series.get("label", "")) or unit(chart.get("title", ""))
+            if raw_unit == "%" and chart_unit != "%":
+                continue
             if ind_unit and chart_unit and ind_unit != chart_unit:
                 continue
             pts = [(cat, val) for cat, val in series.get("points", []) if cat and val]
-            matched = [
-                (cat, val)
-                for cat, val in pts
-                if normal(cat) and len(normal(cat)) >= 1 and normal(cat) in label_txt
-            ]
+            matched = [(cat, val) for cat, val in pts if category_in(cat, label_txt)]
             # Only compare when exactly one category matches unambiguously
             if len(matched) != 1:
                 continue
@@ -242,8 +269,40 @@ def check_indicator_chart_consistency(items, issue):
                 cval = Decimal(str(cval_raw))
             except InvalidOperation:
                 continue
-            if num != cval and abs(num - cval) >= Decimal("0.5").scaleb(num.as_tuple().exponent):
+            if raw_unit == "%" and matches_display(num, cval * 100):
+                continue
+            if not matches_display(num, cval):
                 issue(
                     "CHART_INDICATOR_MISMATCH",
                     f"{parts.get('label', gid)} · {cat}: indicator {val_txt}, chart {cval_raw}",
                 )
+
+
+def check_chart_statements(items, notes, issue):
+    """Only match explicit category + measured quantity, not incidental dates or rank."""
+    charts = [obj["chart"] for obj in items if obj.get("chart")]
+    if len(charts) != 1 or len(charts[0]["series"]) != 1:
+        return
+    series = charts[0]["series"][0]
+    label = normal(series["label"])
+    if not re.search("人数|人次|到场|出席|参加|报名|报到", label):
+        return
+    for text in [o["text"] for o in items if o.get("kind") == "sp"] + [notes]:
+        normalized = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", normal(text))
+        for phrase in re.split(r"[，。,；;！!？?]", normalized):
+            matches = [(c, v) for c, v in series["points"] if c and v and category_in(c, phrase)]
+            if len(matches) != 1:
+                continue
+            cat, val = matches[0]
+            after = phrase.partition(normal(cat))[2]
+            m = re.match(
+                r"(?:(?:确认|实际|高峰期|累计|实测|到场|报到|出席|参与|报名|参加|人数|人数为|有|的|为|共|约|达|[:：])){1,8}([+-]?\d+(?:\.\d+)?)人(?!次)",
+                after,
+            )
+            if (
+                m
+                and re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", str(val))
+                and not matches_display(Decimal(m[1]), Decimal(val))
+            ):
+                issue("CHART_INDICATOR_MISMATCH", f"{cat}: statement {m[1]} 人, chart {val}")
+                return
