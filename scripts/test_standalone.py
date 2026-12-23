@@ -26,11 +26,13 @@ def check_metadata(dest):
         assert (dest / name).read_bytes() == (ROOT / name).read_bytes()
 
 
-def test_isolated_doc_typeset(sandbox: Path) -> None:
-    dest = sandbox / "doc-typeset"
-    shutil.copytree(ROOT / "skills/doc-typeset", dest)
+def test_isolated_doc_typeset(tmp_path: Path) -> None:
+    dest = tmp_path / "doc-typeset"
+    shutil.copytree(
+        ROOT / "skills/doc-typeset", dest, ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache")
+    )
     check_metadata(dest)
-    out = sandbox / "doc_out"
+    out = tmp_path / "doc_out"
     out.mkdir()
     # Run doctor + check_draft + build_doc + office_check completely outside the monorepo
     for cmd in (
@@ -52,11 +54,13 @@ def test_isolated_doc_typeset(sandbox: Path) -> None:
     print("PASS standalone isolated doc-typeset")
 
 
-def test_isolated_ppt_typeset(sandbox: Path) -> None:
-    dest = sandbox / "ppt-typeset"
-    shutil.copytree(ROOT / "skills/ppt-typeset", dest)
+def test_isolated_ppt_typeset(tmp_path: Path) -> None:
+    dest = tmp_path / "ppt-typeset"
+    shutil.copytree(
+        ROOT / "skills/ppt-typeset", dest, ignore=shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache")
+    )
     check_metadata(dest)
-    out = sandbox / "ppt_out"
+    out = tmp_path / "ppt_out"
     out.mkdir()
     for cmd in (
         [sys.executable, str(dest / "scripts/doctor.py"), "--json"],
@@ -81,9 +85,9 @@ def test_isolated_ppt_typeset(sandbox: Path) -> None:
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="typeset_standalone_") as tmp:
-        sandbox = Path(tmp)
-        test_isolated_doc_typeset(sandbox)
-        test_isolated_ppt_typeset(sandbox)
+        tmp_path = Path(tmp)
+        test_isolated_doc_typeset(tmp_path)
+        test_isolated_ppt_typeset(tmp_path)
     return 0
 
 

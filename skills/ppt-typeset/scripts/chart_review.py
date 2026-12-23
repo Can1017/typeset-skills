@@ -73,9 +73,11 @@ def read_chart(z, part):
         label = points(ser, "tx").get(0) or ser.findtext("{*}tx/{*}v", "")
         cat = points(ser, "cat") or points(ser, "xVal")
         val = points(ser, "val") or points(ser, "yVal")
-        result["series"].append(
-            dict(label=label, points=[[cat.get(k), val.get(k)] for k in sorted(cat.keys() | val.keys())])
-        )
+        series = dict(label=label, points=[[cat.get(k), val.get(k)] for k in sorted(cat.keys() | val.keys())])
+        fmt = ser.findtext("{*}val/{*}numRef/{*}numCache/{*}formatCode", "")
+        if re.fullmatch(r"[0#]+(?:\.[0#]+)?[%‰]", fmt):
+            series["rate_unit"] = fmt[-1]
+        result["series"].append(series)
     return result
 
 
@@ -136,6 +138,13 @@ UNIT = {
     "分钟": "min",
     "米": "m",
     "厘米": "cm",
+    "毫米": "mm",
+    "公里": "km",
+    "千米": "km",
+    "摄氏度": "°c",
+    "华氏度": "°f",
+    "人次": "人次",
+    "‰": "‰",
     "千克": "kg",
     "公斤": "kg",
     "人": "人",
@@ -149,6 +158,10 @@ def unit(text):
         if re.search(r"(?<![a-z])" + re.escape(key) + r"(?:\)|$)", normal(text)):
             return UNIT.get(key, key)
     return ""
+
+
+def series_unit(series, title=""):
+    return unit(series.get("label", "")) or series.get("rate_unit") or unit(title)
 
 
 def check_tables(items, issue):
@@ -182,18 +195,18 @@ def check_tables(items, issue):
                 if not category or not value:
                     continue
                 original = rows[normal(category)][i]
-                field = re.fullmatch(r"([-+]?\d+(?:,\d{3})*(?:\.\d+)?)([a-z%\u3400-\u9fff]*)", normal(original))
+                field = re.fullmatch(
+                    r"[¥$€£]?([-+]?\d+(?:,\d{3})*(?:\.\d+)?)([a-z%‰°\u3400-\u9fff]*)", normal(original)
+                )
                 if not field:
                     continue
-                a, b = unit(original) or unit(header), unit(series["label"]) or unit(chart["title"])
+                a, b = unit(original) or unit(header), series_unit(series, chart["title"])
                 if a and b and a != b:
                     issue("CHART_UNIT_REVIEW", f"{category}: {a} / {b}")
                     continue
                 try:
                     x, y = Decimal(field[1].replace(",", "")), Decimal(value)
-                    if a == "%" and b == "%" and x == 100 * y:
-                        continue
-                    if not matches_display(x, y):
+                    if not _match_quantity(x, y, a if a == b else ""):
                         issue(
                             "CHART_TABLE_MISMATCH",
                             f"{header} · {category}: table {original}, chart {value}",
@@ -244,7 +257,7 @@ def check_indicator_chart_consistency(items, issue):
         if not val_txt or not label_txt:
             continue
         num, raw_unit = _extract_leading_number(val_txt)
-        if num is None or raw_unit == "‰":
+        if num is None:
             continue
         # Skip indicators explicitly describing differences, totals, ratios, or counts
         if re.search(r"差|合计|总计|平均|占比|比例|余|空位|total|sum|avg|diff|gap", label_txt):
@@ -254,8 +267,8 @@ def check_indicator_chart_consistency(items, issue):
             if len(chart.get("series", [])) != 1:
                 continue
             series = chart["series"][0]
-            chart_unit = unit(series.get("label", "")) or unit(chart.get("title", ""))
-            if raw_unit == "%" and chart_unit != "%":
+            chart_unit = series_unit(series, chart.get("title", ""))
+            if raw_unit in ("%", "‰") and chart_unit != raw_unit:
                 continue
             if ind_unit and chart_unit and ind_unit != chart_unit:
                 continue
@@ -269,40 +282,82 @@ def check_indicator_chart_consistency(items, issue):
                 cval = Decimal(str(cval_raw))
             except InvalidOperation:
                 continue
-            if raw_unit == "%" and matches_display(num, cval * 100):
-                continue
-            if not matches_display(num, cval):
+            if not _match_quantity(num, cval, raw_unit):
                 issue(
                     "CHART_INDICATOR_MISMATCH",
                     f"{parts.get('label', gid)} · {cat}: indicator {val_txt}, chart {cval_raw}",
                 )
 
 
+def _match_quantity(shown, exact, suffix):
+    if not exact.is_finite():
+        return False
+    if suffix in ("%", "‰") and abs(exact) <= 1:
+        if matches_display(shown, exact * (100 if suffix == "%" else 1000)):
+            return True
+    return matches_display(shown, exact)
+
+
+# Accept only measured quantities with an unambiguous series and unit.
+# In particular, distance and altitude may both use metres on the same slide.
+def _measure(label, suffix):
+    if suffix in ("人", "人次") or (not suffix and re.search("人数|人次|到场|出席|参加|报名|报到", label)):
+        return ("人次" if "人次" in label else "人"), r"到场|报到|出席|参与|报名|参加|人数|人次|到场人数"
+    if suffix in ("m", "mm", "cm", "km"):
+        if re.search("航程|距离|里程", label):
+            return suffix, r"飞行距离|水平距离|距离|航程|里程"
+        if re.search("高度|海拔", label):
+            return suffix, r"高度|海拔"
+    if suffix in ("s", "min", "ms"):
+        return suffix, r"耗时|用时|时间|时长|延迟|时延|飞行时间|飞行时长"
+    if suffix in ("°c", "°f"):
+        return suffix, r"温度变化|气温变化|温度|气温|温差"
+    if suffix in ("%", "‰", "元"):
+        key = re.sub(r"\([^()]*\)$", "", label)
+        if key:
+            return suffix, re.escape(key)
+    return "", ""
+
+
 def check_chart_statements(items, notes, issue):
-    """Only match explicit category + measured quantity, not incidental dates or rank."""
+    """Check explicit category measurements or named extrema in a single series."""
     charts = [obj["chart"] for obj in items if obj.get("chart")]
     if len(charts) != 1 or len(charts[0]["series"]) != 1:
         return
     series = charts[0]["series"][0]
     label = normal(series["label"])
-    if not re.search("人数|人次|到场|出席|参加|报名|报到", label):
+    suffix, measure = _measure(label, series_unit(series, charts[0].get("title", "")))
+    if not suffix:
+        return
+    aliases = [re.escape(k) for k, v in UNIT.items() if v == suffix]
+    units = "|".join([re.escape(suffix), *aliases])
+    quantity = re.compile(
+        rf"(?:确认|实际|高峰期|累计|实测|的|有|为|共|约|达|达到|:|{measure}){{0,6}}"
+        rf"([+-]?\d+(?:\.\d+)?)(?:{units})(?![a-z/次])"
+    )
+    extreme = re.compile(rf"(最大|最高|最长|最低|最小|最短)({measure})")
+    points = []
+    for cat, val in series["points"]:
+        if not cat or val is None or not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", str(val)):
+            return
+        points.append((cat, Decimal(str(val))))
+    if not points:
         return
     for text in [o["text"] for o in items if o.get("kind") == "sp"] + [notes]:
-        normalized = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", normal(text))
-        for phrase in re.split(r"[，。,；;！!？?]", normalized):
-            matches = [(c, v) for c, v in series["points"] if c and v and category_in(c, phrase)]
-            if len(matches) != 1:
-                continue
-            cat, val = matches[0]
-            after = phrase.partition(normal(cat))[2]
-            m = re.match(
-                r"(?:(?:确认|实际|高峰期|累计|实测|到场|报到|出席|参与|报名|参加|人数|人数为|有|的|为|共|约|达|[:：])){1,8}([+-]?\d+(?:\.\d+)?)人(?!次)",
-                after,
-            )
-            if (
-                m
-                and re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", str(val))
-                and not matches_display(Decimal(m[1]), Decimal(val))
-            ):
-                issue("CHART_INDICATOR_MISMATCH", f"{cat}: statement {m[1]} 人, chart {val}")
-                return
+        for part in re.split(r"[。；;！!？?\n]", text):
+            normalized = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", normal(part))
+            for phrase in normalized.split(","):
+                matches = [(c, v) for c, v in points if category_in(c, phrase)]
+                if len(matches) == 1:
+                    cat, val = matches[0]
+                    after = phrase.partition(normal(cat))[2]
+                elif not matches and (m := extreme.match(phrase)):
+                    selector = max if m[1] in ("最大", "最高", "最长") else min
+                    cat, val = m[0], selector(v for _, v in points)
+                    after = phrase[m.end() :]
+                else:
+                    continue
+                found = quantity.match(after)
+                if found and not _match_quantity(Decimal(found[1]), val, suffix):
+                    issue("CHART_INDICATOR_MISMATCH", f"{cat}: statement {found[1]} {suffix}, chart {val}")
+                    return

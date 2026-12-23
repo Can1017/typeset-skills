@@ -64,7 +64,7 @@ def verify_pdf(path: Path, min_pages: int, expect_links: bool):
     print(f"  [OK] PDF  {path.name}: {n} pages, {links} clickable links")
 
 
-def main():
+def test_smoke():
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
 
@@ -300,4 +300,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    test_smoke()

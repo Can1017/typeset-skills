@@ -237,7 +237,68 @@ def split_unit_warnings(page, slide_num: int) -> list[dict]:
             for v in split_units(page.get_text("dict").get("blocks", []))]
 
 
-def rendered_overlap_warnings(page, slide_num: int) -> list[dict]:
+def _plain_text(s):
+    from unicodedata import normalize
+
+    return re.sub(r"\s+", "", normalize("NFKC", s))
+
+
+def _text_frames(root, size):
+    """Unrotated top-level frames in slide fractions. Group coordinates need a transform."""
+    if len(size) != 2 or min(size) <= 0:
+        return
+    for shape in root.findall("./p:cSld/p:spTree/p:sp", NS):
+        transform = shape.find("p:spPr/a:xfrm", NS)
+        if transform is None or transform.get("rot", "0") != "0":
+            continue
+        if any(el.get("hidden") in ("1", "true") for el in shape.findall(".//p:cNvPr", NS)):
+            continue
+        text = _plain_text(text_of(shape))
+        offset, extent = transform.find("a:off", NS), transform.find("a:ext", NS)
+        if len(text) < 3 or offset is None or extent is None:
+            continue
+        x, y = (int(offset.get(k, 0)) / (914400 * val) for k, val in zip(("x", "y"), size))
+        w, h = (int(extent.get(k, 0)) / (914400 * val) for k, val in zip(("cx", "cy"), size))
+        if min(w, h) > 0:
+            yield text, (x, y, x + w, y + h)
+
+
+def _frame_intrusions(lines, frames, rect, number):
+    # A line can cover the neighbouring filled box even with disjoint text bboxes.
+    # Require unique text attribution, disjoint frames and real text in the target.
+    if len(frames) < 2:
+        return
+    boxes = [pymupdf.Rect(coords) * pymupdf.Rect(0, 0, 1, 1).torect(rect) for _, coords in frames]
+    owned = []
+    occupied = set()
+    for _, x0, y0, x1, y1, text in lines:
+        key = _plain_text(text)
+        if len(key) < 3:
+            continue
+        ids = [i for i, (full, _) in enumerate(frames) if key in full]
+        if len(ids) != 1:
+            continue
+        i = ids[0]
+        line = pymupdf.Rect(x0, y0, x1, y1)
+        if (boxes[i] & line).get_area() > 0.55 * line.get_area():
+            occupied.add(i)
+        owned.append((i, text, line))
+    reported = set()
+    for i, text, line in owned:
+        for j in occupied:
+            if i == j or (i, j) in reported or boxes[i].intersects(boxes[j]):
+                continue
+            overlap = boxes[j] & line
+            if (
+                not overlap.is_empty
+                and overlap.height > line.height * 0.30
+                and overlap.width > min(12, line.width * 0.4)
+            ):
+                reported.add((i, j))
+                yield dict(slide=number, code="RENDERED_TEXT_OVERLAP", sample=f"{text[:18]} → {frames[j][0][:18]}")
+
+
+def rendered_overlap_warnings(page, slide_num: int, frames=()) -> list[dict]:
     """Detect actual glyph bounding-box collisions between distinct rendered text lines."""
     hits = []
     items = []
@@ -290,6 +351,8 @@ def rendered_overlap_warnings(page, slide_num: int) -> list[dict]:
                             sample=f"{ta[:18]} × {tb[:18]}",
                         )
                     )
+    if frames:
+        hits.extend(_frame_intrusions(items, frames, page.rect, slide_num))
     return hits
 
 
@@ -310,19 +373,21 @@ def missing_text_warnings(expected, rendered, number):
     return warnings
 
 
-def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, source=None):
+def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, source=None, strict=False):
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = dict(slide_images=[], sheet=None, issues=[], warnings=[], pages_detail=[])
     expected = {}
     prose = {}
     declared_fonts = {}
     layout_paths={}
+    frames = {}
     if source:
         with zipfile.ZipFile(source) as z:
-            _, slides = index(z)
+            size, slides = index(z)
             for s in slides:
                 layout_paths[s["slide"]]=related(z,s["part"],"slideLayout")
                 sroot = ET.fromstring(z.read(s["part"]))
+                frames[s["slide"]] = list(_text_frames(sroot, size))
                 expected[s["slide"]] = text_of(sroot)
                 prose[s["slide"]] = [
                     text_of(shape) for shape in sroot.findall(".//p:sp",NS)
@@ -372,10 +437,10 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             cjk = r"[\u4e00-\u9fff]"
             if re.search(cjk, expected.get(num, "")) and not re.search(cjk, page.get_text()):
                 issue("NO_CJK_TEXT")
-            summary["warnings"].extend(missing_text_warnings(prose.get(num,[]),page.get_text(),num))
+            summary["issues" if strict else "warnings"].extend(missing_text_warnings(prose.get(num,[]),page.get_text(),num))
             summary["warnings"].extend(cjk_line_punct_warnings(page, num))
             summary["warnings"].extend(split_unit_warnings(page, num))
-            overlaps = rendered_overlap_warnings(page, num)
+            overlaps = rendered_overlap_warnings(page, num, frames.get(num, ()))
             summary["warnings"].extend(overlaps)
             if overlaps and "RENDERED_TEXT_OVERLAP" not in summary["pages_detail"][-1]["design"]["review"]:
                 summary["pages_detail"][-1]["design"]["review"].append("RENDERED_TEXT_OVERLAP")
@@ -434,7 +499,7 @@ def compare(before, after, out_dir, allowed=(), threshold=0.0001):
 
 
 def inspect(
-    source, out, engine="auto", dpi=110, sheet=True, cols=0, baseline=None, allow="", threshold=0.0001
+    source, out, engine="auto", dpi=110, sheet=True, cols=0, baseline=None, allow="", threshold=0.0001, *, strict=False
 ):
     if not 20 <= dpi <= 600 or not 0 <= threshold < 1:
         raise ValueError("Check DPI and threshold")
@@ -442,10 +507,10 @@ def inspect(
         raise ValueError("Preview expects PPTX. Convert templates to a new deck first.")
     pdf = out / (source.stem + ".pdf")
     used = export_to_pdf(source, pdf, engine)
-    result = render_pdf_previews(pdf, out, dpi, sheet, cols, source=source)
+    result = render_pdf_previews(pdf, out, dpi, sheet, cols, source=source, strict=strict)
     result.update(engine=used, source=str(source), changes=[])
     if baseline:
-        before = inspect(baseline, out / "baseline", used, dpi, sheet, cols)
+        before = inspect(baseline, out / "baseline", used, dpi, sheet, cols, strict=strict)
         total = max([p["slide"] for p in result["pages_detail"] + before["pages_detail"]])
         allowed = parse_slide_list(allow, total) if allow else []
         result["changes"] = compare(before, result, out, allowed, threshold)
@@ -481,6 +546,7 @@ def main() -> int:
             args.baseline,
             args.allow_changes,
             args.threshold,
+            strict=args.strict,
         )
     except (
         OSError,

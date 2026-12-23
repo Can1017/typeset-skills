@@ -13,10 +13,11 @@ uv run scripts/build_doc.py --list-templates
 uv run scripts/build_doc.py draft.md --template @课程 -o result
 ```
 
+- `--save-layout` 保存的是识别到的范文属性。例如范文正文缩进 22 磅，构建时另传 `--indent 0pt`，新稿将不缩进，已保存的版式仍为 22 磅。
 - 指定 `--template` 即可直接导出。保存和预览均可选，仅在用户需要复用时保存到版式库。预览会临时排完整稿，只输出第 1 页 PNG。控制台给出识别结果和采样数量。
 - DOCX 和 DOTX 提取末节的纸张、四边页边距、常见命名样式和手工设置。优先采样叙述段，识别前几段居中的主标题，并按文字标签、段落样式及大纲级别分开统计。彩色编辑说明可能干扰取样，查看 notes 和 samples。核对标题、字体和缩进是否匹配。若不匹配，保存到任务目录的 JSON，修改并用 `--template 修改后.json` 再试。
 - 文本型 PDF 的识别由 PyMuPDF 完成。通过前八页估计正文和标题字体、字号、颜色和粗细，读取首页纸张。印刷或扫描图像无法可靠提供这些信息。遇到扫描件或旧版 DOC 时优先找可编辑原件。
-- 仅提取格式。原文、外部关系、页眉文字、签名和校徽不会复制。表格、提示框与独立封面使用内置布局。已识别属性优先，缺项回退预设。Word 与 Typst 的字体替代、行距及分页可能不同。需要跟随 Word 分页时用 `--pdf-engine libreoffice`，详见主说明。
+- 仅提取格式。原文、外部关系、页眉文字、签名和校徽不会复制。表格、提示框与独立封面使用内置布局。已识别属性优先，缺项回退预设。Word 与 Typst 的字体替代、行距及分页可能不同。需要跟随 Word 分页时在 Mac 上用 `--pdf-engine word`，跨平台可用 `--pdf-engine libreoffice`，详见主说明。
 - `@名称` 默认对应 `~/.config/cn-doc-typeset/templates/名称.json`，可设置环境变量 `CN_DOC_TEMPLATE_DIR`。保存不覆盖已有文件。JSON 也可以独立于版式库分享，检查字体授权与机器可用性。
 
 下面是一份可直接使用的最小配置。页面以毫米计，字号与首行缩进以磅计。颜色为六位十六进制。角色有 title、subtitle、body、h1、h2、h3、caption、figure_caption、source_note。可设置 font、latin_font、pt、bold、color。段前与段后用 before、after 表示，单位为磅。Word 还可设置 align、indent 与 line。提取 Word 范文时，行距数值和规则作为一组选择。Typst 按磅值或字号估算正文基线间距。

@@ -28,9 +28,13 @@ EOF
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
-    --update) ACTION="update" ;;
-    --uninstall) ACTION="uninstall" ;;
-    --doctor) ACTION="doctor" ;;
+    --update|--uninstall|--doctor)
+      if [ "$ACTION" != "install" ]; then
+        echo "Select only one of --update, --uninstall or --doctor." >&2
+        exit 2
+      fi
+      ACTION="${arg#--}"
+      ;;
     -h|--help) usage; exit 0 ;;
     all) SELECTED=("${AVAILABLE_SKILLS[@]}") ;;
     doc-typeset|ppt-typeset) SELECTED+=("$arg") ;;

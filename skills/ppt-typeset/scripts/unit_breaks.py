@@ -3,10 +3,13 @@
 import re
 from unicodedata import normalize
 
-UNITS = (
-    r"(?:cm|mm|km|kg|ms|min|kHz|MHz|GHz|Hz|KB|MB|GB|TB|px|pt|m|g|s|h|%|‰|"
-    r"厘米|毫米|千米|公里|千克|分钟|米|克|秒|分|时|天|年|月|日|倍|人|个|次|元)"
+ENGINEERING = (
+    r"Gbps|Mbps|Kbps|kbps|Tbps|bps|kWh|MWh|Wh|kW|MW|mW|W|mV|kV|V|mA|µA|μA|A|°C|°F|"
+    r"cm|mm|km|kg|ms|min|kHz|MHz|GHz|Hz|KB|MB|GB|TB|px|pt|m|g|s|h"
 )
+OTHER = "℃|kΩ|MΩ|Ω|％|%|‰|厘米|毫米|千米|公里|克|千克|秒|分钟|分|时|天|年|月|日|倍|人|个|次|元"
+UNITS = "(?:" + ENGINEERING + "|" + OTHER + ")"
+# Match a superscript footnote before NFKC folds it into an ordinary digit.
 UNIT_HEAD = re.compile("^" + UNITS + r"(?![A-Za-z0-9])")
 SPACE = re.compile(r"(?<=\d) (?=" + UNITS + r"(?![A-Za-z0-9]))")
 
@@ -21,12 +24,14 @@ def split_units(blocks):
     for i, block in enumerate(blocks):
         for line in block.get("lines", []):
             spans = line.get("spans", [])
-            text = normalize("NFKC", "".join(s.get("text", "") for s in spans)).strip()
+            # Word often emits a separate raised digit (PDF flag bit 0) after the unit.
+            raw = "".join(s.get("text", "") for s in spans if not s.get("flags", 0) & 1).strip()
+            text = normalize("NFKC", raw)
             if not text or any(re.search("math|mono|courier|menlo|consolas", s.get("font", ""), re.I) for s in spans):
                 prev = None
                 continue
             box = line.get("bbox")
-            if prev and prev[0][-1].isdigit() and UNIT_HEAD.match(text):
+            if prev and prev[0][-1].isdigit() and (UNIT_HEAD.match(raw) or UNIT_HEAD.match(text)):
                 before, last, index = prev
                 close = i == index
                 if box and last:

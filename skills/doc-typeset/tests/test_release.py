@@ -1,6 +1,8 @@
 """Output safety, matched Word/PDF trials, and template invariants."""
 
 from pathlib import Path
+from zipfile import ZipFile
+import os
 import subprocess
 import sys
 import tempfile
@@ -103,8 +105,117 @@ def test_code_and_units(root):
     assert len(list(split_number_unit_issues(blocks))) == 2
 
 
+def test_note_units_and_math(root):
+    from docx_render import protect_units
+    from docx.oxml.ns import qn
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from doc_config import find_pandoc
+
+    src = root / "example.md"
+    formula = r"$\lambda \|\theta\|_2^2$ and $a \parallel b \parallel_c d$"
+    src.write_text(
+        "# 工程量\n\n电压 **3.3** V[^n]，温度 25 °C，功率 500 W，电量 3 kWh。\n\n"
+        + formula
+        + "\n\n[^n]: 10 m、500 ms 和 12.5 Gbps。\n",
+        encoding="utf-8",
+    )
+    build(src)
+    with ZipFile(root / "example.docx") as z:
+        document = "".join(p.text for p in Document(root / "example.docx").paragraphs)
+        assert all("\u00a0" + suffix in document for suffix in ("V", "°C", "W", "kWh"))
+        footnotes = z.read("word/footnotes.xml").decode()
+        assert all(t in footnotes for t in ("10\u00a0m", "500\u00a0ms", "12.5\u00a0Gbps"))
+    markup = subprocess.run(
+        [find_pandoc(), "-f", "markdown", "-t", "typst", "--lua-filter", ROOT / "scripts/paragraphs.lua"],
+        input=formula,
+        capture_output=True,
+        check=True,
+        encoding="utf8",
+    ).stdout
+    assert "lr(" in markup and "parallel b parallel" in markup, markup
+    blocks = [
+        {
+            "lines": [
+                {"spans": [{"text": "电压 3.3"}]},
+                {"spans": [{"text": "V"}, {"text": "1", "flags": 1}, {"text": "。"}]},
+            ]
+        }
+    ]
+    assert len(list(split_number_unit_issues(blocks))) == 1
+    blocks[0]["lines"][1]["spans"][1]["flags"] = 0
+    assert not list(split_number_unit_issues(blocks))
+    doc = Document()
+    nested = doc.add_table(1, 1).cell(0, 0).add_table(1, 1).cell(0, 0)
+    nested.text = "2 A，3 Ω"
+    xml = (
+        '<w:endnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:endnote w:id="1"><w:p><w:r><w:t>20 Mbps</w:t></w:r></w:p></w:endnote></w:endnotes>'
+    )
+    notes = Part(
+        PackURI("/word/endnotes.xml"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
+        xml.encode(),
+        doc.part.package,
+    )
+    doc.part.relate_to(notes, RT.ENDNOTES)
+    protect_units(doc)
+    assert "2\u00a0A，3\u00a0Ω" in nested.text
+    assert b"20\xc2\xa0Mbps" in notes.blob
+    assert len(list(doc.element.iter(qn("w:tbl")))) == 2
+
+
+def test_readonly_assets(root):
+    # Simulate an installed Mermaid renderer and keep old relative images usable.
+    from PIL import Image
+
+    folder = root / "目录 containing spaces"
+    folder.mkdir()
+    tool = root / "mmdc"
+    Image.new("RGB", (40, 20), "navy").save(root / "photo name.png")
+    (folder / "figure file.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><rect width="80" height="20" fill="red"/></svg>',
+        encoding="utf8",
+    )
+    src = folder / "draft.md"
+    src.write_text(
+        "# 示例\n\n~~~mermaid\ngraph LR\nA-->B\n~~~\n\n"
+        "![照片](<../photo name.png>)\n\n插图 ![](<figure file.svg>)\n\n"
+        + chr(96)
+        + '#image("untouched.svg")'
+        + chr(96),
+        encoding="utf8",
+    )
+    original = set(folder.iterdir())
+    before = os.environ["PATH"]
+    if os.name != "nt":
+        tool.write_text(
+            """#!/bin/sh
+while [ "$1" != "-o" ]; do shift; done
+cp "$(dirname "$0")/photo name.png" "$2"
+""",
+            encoding="utf8",
+        )
+        tool.chmod(0o755)
+        folder.chmod(0o555)
+        os.environ["PATH"] = str(root) + os.pathsep + before
+    try:
+        result = build(src, "-o", root / "art")
+        if os.name != "nt":
+            assert "自动渲染 1" in result.stdout
+            assert len(Document(root / "art.docx").inline_shapes) >= 3
+        with pymupdf.open(root / "art.pdf") as pdf:
+            assert any(page.get_images() for page in pdf)
+            assert "untouched.svg" in "".join(p.get_text() for p in pdf)
+        assert set(folder.iterdir()) == original
+    finally:
+        os.environ["PATH"] = before
+        folder.chmod(0o755)
+
+
 if __name__ == "__main__":
-    for case in (test_winner, test_publish, test_code_and_units):
+    for case in (test_winner, test_publish, test_code_and_units, test_note_units_and_math, test_readonly_assets):
         with tempfile.TemporaryDirectory() as root:
             case(Path(root))
         print("PASS", case.__name__)

@@ -359,7 +359,10 @@ def test_visual_guard_preserves_input(original, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="visual differences"):
         revise(original, output, {"2": {"第二页": "后来"}})
     assert not output.exists()
-    assert original.read_bytes() == data == output.with_suffix(".original.pptx").read_bytes()
+    assert original.read_bytes() == data
+    assert not list(tmp_path.glob("candidate.*"))
+    revise(original, output, {"2": {"第二页": "后来"}}, visual=False)
+    assert output.with_suffix(".original.pptx").read_bytes() == data
 
 
 def test_missing_glyph_report(tmp_path, monkeypatch):

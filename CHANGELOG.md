@@ -3,7 +3,16 @@
 All notable changes to `typeset-skills` are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased (1.0.0-rc.2)
+## Unreleased (1.0.0-rc.3)
+
+- Stage PowerPoint revisions, backups, change logs and visual comparisons together. Retry the same path after a blocked revision. Use `--impact-report` to retain a separate diagnostic on a strict data check failure.
+- Review moved chart values, fractional percentages, currency cells, explicit denominators on related pages and measured statements. Avoid treating figure numbers and version labels as data.
+- Adapt native tables to solid dark backgrounds, reflow narrow automatic layouts, balance Chinese diagram labels and check rendered lines against neighbouring text frames.
+- Support read-only manuscript directories, preserve template indentation in saved profiles and protect engineering units in Word notes and nested tables. Keep paired TeX norm scripts distinct from parallel relations.
+- Reject duplicate Office or PDF entries in normal comparisons, omit implementation plans from blind packets and accept native tables and nested slide groups as text evidence.
+- Collect both skill suites with pytest. Check installer action conflicts and exercise Windows PowerShell 5.1 and PowerShell 7 in CI.
+
+## Development baseline (1.0.0-rc.2)
 
 - Stage fresh outputs and protect existing artifacts, including trial decks, evaluation inputs and non-owned installation links. Ship each skill with its own license, version and diagnostics.
 - Keep the accepted Word document together with its PDF. Add spacing policies, strict page ceilings, inline code protection and CJK unit handling.

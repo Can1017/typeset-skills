@@ -568,6 +568,8 @@ def add_three_line_table(
     accent: RGBColor = PALETTE_DEFAULT["primary"],
     accent_soft: RGBColor = PALETTE_DEFAULT["primary_soft"],
     sans_font: str = DEFAULT_SANS,
+    *,
+    dark_canvas: Optional[RGBColor] = None,
 ):
     """Add a clean academic three-line table with native _{}/^{} support."""
     n_rows, n_cols = len(rows), len(rows[0])
@@ -583,26 +585,41 @@ def add_three_line_table(
             tbl.columns[ci].width = Inches(cw)
     hl = set(highlight_rows)
     cc = set(center_cols)
+    night = dark_canvas is not None
+    line, fine = ("B3C9DB", "819BAB") if night else ("1F2937", "4B5563")
+    if night:
+        # Interpolate from the actual template background, keeping rows subdued.
+        def tint(color, amount):
+            return RGBColor(*(round((1 - amount) * a + amount * b) for a, b in zip(dark_canvas, color)))
+
+        bands = (tint(PALETTE_DEFAULT["white"], 0.07), dark_canvas)
+        header = tint(accent, 0.20)
+        highlight = tint(accent, 0.28)
     for ri, row in enumerate(rows):
         for ci, val in enumerate(row):
             cell = tbl.cell(ri, ci)
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             cell.fill.solid()
-            cell.fill.fore_color.rgb = accent_soft if ri in hl else PALETTE_DEFAULT["white"]
-            top_b = (1.5, "1F2937") if ri == 0 else None
+            if night:
+                cell.fill.fore_color.rgb = header if ri == 0 else highlight if ri in hl else bands[ri % 2]
+            else:
+                cell.fill.fore_color.rgb = accent_soft if ri in hl else PALETTE_DEFAULT["white"]
+            top_b = (1.5, line) if ri == 0 else None
             if ri == 0:
-                bot_b = (0.9, "4B5563")
+                bot_b = (0.9, fine)
             elif ri == n_rows - 1:
-                bot_b = (1.5, "1F2937")
+                bot_b = (1.5, line)
             else:
                 bot_b = None
             if ri == 1:
-                top_b = (0.9, "4B5563")
+                top_b = (0.9, fine)
             set_cell_borders(cell, top=top_b, bottom=bot_b, left=None, right=None)
             p = cell.text_frame.paragraphs[0]
             p.alignment = PP_ALIGN.CENTER if ci in cc else PP_ALIGN.LEFT
             enable_cjk_line_break(p)
             col = accent if ri in hl else PALETTE_DEFAULT["dark"]
+            if night:
+                col = RGBColor.from_string("FFFFFF" if ri == 0 or ri in hl else "DFEAF3")
             append_formatted_text(
                 p,
                 bind_units(val),

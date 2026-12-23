@@ -17,7 +17,8 @@ from pdf_audit import audit
 BUILD = ROOT / "scripts" / "build_doc.py"
 
 
-def run_tests(tmp: Path) -> None:
+def test_improvements(tmp_path: Path) -> None:
+    tmp = tmp_path
     # 1. pdf_audit catches standalone closing punctuation ('？') and split number+unit ('10 / m')
     doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
@@ -113,4 +114,4 @@ def run_tests(tmp: Path) -> None:
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        run_tests(Path(folder))
+        test_improvements(Path(folder))

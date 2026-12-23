@@ -60,7 +60,16 @@ uv run scripts/build_slides.py report.md --template school.pptx --auto-fit --ver
 
 第一条只指定模板。工具会尝试复用原生母版、横排标题、封面图片和重复标识。样例页有敏感图片时，先用 `--example none` 禁止自动复制。`--auto-fit` 最多两轮检查文本框几何关系。`--verify-render` 在写入单套成品前调用本机渲染器，严重结构问题或渲染警告会中止交付。请看实际页面，核对角落标识、裁切、标题、每个数字和页脚。
 
+遇到沿用窄幅版式的宽屏模板，自动布局会保留标题占位符和母版，重新分配正文、表格和图片区域。指定 `--layout` 或 `--slots` 时以手动绑定为准。已识别的纯色暗底会使用深色表格、浅色字和交替行底色。渐变或照片背景仍要目视核对。
+
 主指标加图表可用 `indicator_layout: "hero"`。可编辑流程、时间轴、架构和方案比较的输入见[原生数据和图示](references/native_and_data.md)。更新图表后用 `--strict-impact` 检查潜在旧值，需要时用 `--impact-pages 1,4-5` 加查其他页。模型判断统计口径和是否要修改，脚本不会擅自改写未选对象。
+
+```bash
+uv run scripts/revise.py current.pptx --objects edits.json --keep 1 --impact-pages 1 \
+  --strict-impact --impact-report out/impact.json -o out/updated.pptx
+```
+
+`edits.json` 是对象操作文件，格式见[按对象改数](references/native_and_data.md#改数后如何复核)。校验失败不会留下成品、默认备份、变更记录或对比目录。若上例因旧值阻断，只会额外写出指定的 `out/impact.json`。修正后可沿用 `-o` 路径，移除诊断参数或换一个空闲的诊断路径。
 
 ## 用现成模板做图文对照
 

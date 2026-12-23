@@ -72,9 +72,9 @@ uv run scripts/inspect_pptx.py out/talk.pptx --sheet --out-dir out/preview
 
 ## 交付前
 
-- 新文件和讲稿都用未占用路径。陌生模板先检查装饰是否适合复用，若用户只允许母版，用 `--example none`。核对暗底文字、长标题、纵排框、每页标识和数字单位。显式指定 `--layout`、`--slots` 或示例 ID 优先。预计放不下时拆页或精简说明。
-- 讲稿时长在计划的 `seconds` 中填写，`notes` 放讲稿原文。改数使用 `--strict-impact`，其他相关页用 `--impact-pages 1,4-5` 指定。复核 `impact_review` 中的分母、舍入、同页表格及备注，不做全局数字替换。
-- `--verify-render` 可在单套构建前阻断异常。已生成的稿件用 `inspect_pptx.py --strict` 读取实际渲染警告，逐项确认 `MISSING_RENDERED_TEXT`、`LOW_CONTRAST`、`RENDERED_TEXT_OVERLAP`，并查看 `render.json` 中的设计复核项。
+- 新文件和讲稿都用未占用路径。模板自动重排窄幅占位符后，检查表格与图文区的大小。纯色暗底表格核对强调行，长时间轴和分层标题核对断行。陌生模板先检查装饰是否适合复用，若用户只允许母版，用 `--example none`。核对暗底文字、长标题、纵排框、每页标识和数字单位。显式指定 `--layout`、`--slots` 或示例 ID 优先。预计放不下时拆页或精简说明。
+- 讲稿时长在计划的 `seconds` 中填写，`notes` 放讲稿原文。改数使用 `--strict-impact`，其他相关页用 `--impact-pages 1,4-5` 指定。复核 `impact_review` 中的分母、舍入、同页表格及备注，不做全局数字替换。阻断后读控制台提示，可复用输出路径。需要留下诊断时指定未占用的 `--impact-report review.json`。
+- `--verify-render` 在单套构建交付前检查实际渲染。严格检查会阻断可识别的文字缺失和碰撞。已生成的稿件用 `inspect_pptx.py --strict` 读取实际渲染警告，逐项确认 `MISSING_RENDERED_TEXT`、`LOW_CONTRAST`、`RENDERED_TEXT_OVERLAP`，并查看 `render.json` 中的设计复核项。
 
 1. 每页给出一个明确主题。核对数字来源、统计口径、日期和单位。区分模拟数据与真实观测，缺少数据时不补造。图表优先使用可编辑数据，给图片和图表写清说明。
 2. 默认中英文混排用相同的 `a:latin` 和 `a:ea`，数字可另用西文字体；新建非外部模板稿件时用 `ppt_kit.set_theme_fonts(prs)` 同步写入主题字体以防手改回退。原生模板尊重主题字体。用 `_{ij}` 和 `^{-2}` 表示上下标。优先简明标题、开放留白和清晰的阅读顺序，详见[设计指南](references/design_and_layout.md)。

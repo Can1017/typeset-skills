@@ -67,14 +67,14 @@ uv run evals/blind.py runs/local runs/community runs/anthropic --out out/attempt
 
 ```bash
 uv run evals/rubric_eval.py run-local --out out/ours
-uv run evals/rubric_eval.py prepare --candidate ours=out/ours --candidate baseline=out/baseline --out out/bundle
+uv run evals/rubric_eval.py prepare --candidate ours=out/ours --candidate baseline=out/baseline --reexport auto --out out/bundle
 uv run evals/rubric_eval.py score --bundle out/bundle --scores out/reviewer1.json --scores out/reviewer2.json --out out/results.md
 ```
 
-1. `run-local` 要求渲染器成功，`--ppt-engine none` 只用于调试，不能拿缺少 PDF 的结果评分。座位题会另存一次只改图表的反例并检查旧值、派生值和交付告警。原题成品保持一致。双语短文不生成目录，PDF 页数上限为 2。
-2. `prepare` 需要各组完整、同名的 Office 文件和 PDF，检查页数和可比文字。该检查是启发式的。正式比较建议对可信文件加 `--reexport auto` 或 `--reexport libreoffice` 统一重新导出。保存的 `provenance.json` 包含输入摘要、引擎与私有随机种子。同一题完全相同的两组文件仅可用 `--control` 做管线验证。新目录避免旧图混入。
-3. 每轮按候选数量平衡位置，不指定 `--seed` 时随机生成。只发送 `blind/` 给评审，事先检查可见署名和标识。先看页面再展开统计，按题切换同页、点击放大。评审应核对原文、模板、计划和实际渲染，记录页面证据。使用外部独立编辑任务验证可编辑性。
-4. 将 `blind/scores_template.json` 复制到包外，填入唯一评审名、完整的 1 到 5 整数和每个候选的具体证据，保留 `bundle_id`。同一包不允许重复评审名。按案例内维度平均、评审平均、案例等权汇总。不要覆盖原始评分，汇总输出另建同名 Markdown 和 JSON。封存摘要用于发现文件漂移，不能验证评审真实身份或防止包管理人篡改。
+1. `run-local` 要求渲染器成功，`--ppt-engine none` 只用于调试，不能拿缺少 PDF 的结果评分。座位题会另存一次只改图表的反例并检查旧值、派生值和交付告警。原题成品保持一致。双语短文不生成目录，PDF 页数上限为 2。`run-local` 的文档输出是 DOCX 和 Typst 独立排版的 PDF，不能用这个 PDF 推断 Word 分页。
+2. `prepare` 需要各组完整、同名的 Office 文件和 PDF，检查页数和可比文字。该检查是启发式的。正式比较时请在同一台机器上对可信文件使用 `--reexport auto` 或 `--reexport libreoffice`，为每类文件统一渲染器与字体。重新导出后同类文件的引擎不一致会中止。保存的 `provenance.json` 包含输入摘要、引擎与私有随机种子。同题候选一旦共用 Office 文件或 PDF 就会被拒绝。仅改 Office 核心属性或 ZIP 打包顺序仍会被识别。使用 `--control` 可做同稿验证，结果不能用于排名。不同摘要本身不能证明独立创作。新目录避免旧图混入。
+3. 每轮按候选数量平衡位置，不指定 `--seed` 时随机生成。只发送 `blind/` 给评审，事先检查可见署名和标识。先看页面再展开统计，按题切换同页、点击放大。评审只看中性任务书 `task.md`、原文 `source.md`、页面图和匿名指标，不发送制作计划或版式 JSON。配对会递归读取 PPT 组合形状和表格。纯图片、极少文字或无法提取文字的稿件可能无法自动配对，应单独记录并人工复核。使用外部独立编辑任务验证可编辑性。
+4. 将 `blind/scores_template.json` 复制到包外，填入唯一评审名、完整的 1 到 5 整数和每个候选的具体证据，保留 `bundle_id`。评审名可用 `Claude 3.7 (Sonnet)` 或 `GPT-5 / VLM`。禁止控制字符、路径穿越和重复评审名。按案例内维度平均、评审平均、案例等权汇总。不要覆盖原始评分，汇总输出另建同名 Markdown 和 JSON。封存摘要用于发现文件漂移，不能验证评审真实身份或防止包管理人篡改。
 5. 除公开任务外，发布时应另留未参与调参的实际题。建议轮换使用未知方向的母版、渐变照片封面、深色页、跨节学报、带单位的表格和动态分母，并记录首次成功率、人工调整次数和用时。涉及私人模板的实际验收留在本机。
 
 ## 版本间变更

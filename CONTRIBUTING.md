@@ -10,21 +10,26 @@
 
 ## 本地验证命令
 
-先安装 uv、Pandoc、中文字体和 PowerPoint 或 LibreOffice Impress。Word 的跨平台验证另需 LibreOffice Writer。修改 `shared/`、`LICENSE` 或 `VERSION` 后运行 `python3 scripts/sync_shared.py`。版本号同时更新 `pyproject.toml`。用新目录保存测试输出。Windows 安装器的链接归属检查由 `scripts/test_install.ps1` 在临时用户目录执行。
+先安装 uv、Pandoc、中文字体和 PowerPoint 或 LibreOffice Impress。Word 的跨平台验证另需 LibreOffice Writer。修改 `shared/`、`LICENSE` 或 `VERSION` 后运行 `python3 scripts/sync_shared.py`。版本号同时更新 `pyproject.toml`。用新目录保存测试输出。Windows 安装器的链接归属、解释器回退和互斥参数由 `scripts/test_install.ps1` 在临时用户目录中验证。CI 分别运行 PowerShell 7 与 Windows PowerShell 5.1。
 
 ```bash
 # 1. 静态检查与共享同步检查
 uvx ruff check skills/ evals/ shared/ scripts/
 python3 scripts/sync_shared.py --check
 
-# 2. 双技能测试与孤立单包沙箱测试
-uv run --no-project --with pytest --with python-pptx --with python-docx --with pillow --with pymupdf --with matplotlib --with lxml --with typst --with defusedxml --with pypandoc-binary pytest -q skills/ppt-typeset/tests evals
+# 2. 一次运行两个技能、独立安装和评测测试
+uv run --no-project --with pytest --with python-pptx --with python-docx --with pillow --with pymupdf --with matplotlib --with lxml --with typst --with defusedxml --with pypandoc-binary --with pypdf --with pypdfium2 pytest .
+
+# 可选的单独复测
+python3 scripts/test_install.py
 uv run --no-project --with python-pptx --with python-docx --with pillow --with pymupdf --with typst --with defusedxml python scripts/test_standalone.py
-(cd skills/doc-typeset && for f in tests/*.py; do uv run --no-project --with python-docx --with typst --with pymupdf --with pillow --with pypdf --with pypdfium2 --with defusedxml python "$f" || exit 1; done)
+(cd skills/doc-typeset && for f in tests/run_smoke_tests.py tests/test_*.py; do uv run --no-project --with python-docx --with typst --with pymupdf --with pillow --with pypdf --with pypdfium2 --with defusedxml python "$f" || exit 1; done)
 
 # 3. 回归基准（Suite 4）
 uv run evals/benchmark.py --out /tmp/typeset-bench
 ```
+
+在已安装上述依赖的 Python 环境中，`pytest`、`pytest .` 和 `pytest /path/to/typeset-skills` 都会收集两个技能、安装测试与评测。`pytest skills/` 只跑技能。各技能可单独运行 `pytest tests/`。Word 的测试也能作为独立 Python 脚本执行。请勿把提供临时目录的 `conftest.py` 当成单独用例。
 
 ## 添加新评测案例
 

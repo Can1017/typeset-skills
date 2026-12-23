@@ -39,7 +39,7 @@ def run(name, *args, ok=True):
     return p
 
 
-def template(root):
+def test_template(root):
     ref = root / "master.docx"
     logo = root / "logo.png"
     Image.new("RGB", (50, 15), "blue").save(logo)
@@ -70,6 +70,7 @@ def template(root):
     args = ("fill_docx.py", ref, "--body", md, "--data", data, "-o")
     run(*args, output)
     report = Document(output)
+    assert "After" in source_text(output, None)
     assert report.sections[0].even_page_header.paragraphs[0].text == "Even A12"
     assert report.settings.odd_and_even_pages_header_footer
     assert report.paragraphs[1].style.name == "Heading 1"
@@ -96,7 +97,7 @@ def template(root):
     assert ref.read_bytes() == original
 
 
-def evidence(root):
+def test_evidence(root):
     assert not review(EX / "research.md", EX / "brief.json")["issues"]
     old = root / "before.md"
     draft = root / "after.md"
@@ -155,7 +156,6 @@ def evidence(root):
     ):
         brief.write_text(json.dumps({"evidence": [{**row, key: val}]}))
         assert review(draft, brief)["issues"][0]["code"] == expected
-    assert "After" in source_text(root / "report.docx", None)
     ppt = root / "notes.pptx"
     with ZipFile(ppt, "w") as z:
         z.writestr(
@@ -173,7 +173,7 @@ def evidence(root):
     assert source_text(ppt, 1) == "Slide 2"
 
 
-def workspace(root):
+def test_workspace(root):
     folder = root / "temporary"
     with patch.dict(os.environ, {"CN_DOC_WORD_DIR": str(folder)}):
         for _ in range(2):
@@ -190,7 +190,7 @@ def workspace(root):
             assert saved.read_text() == "keep"
 
 
-def pagination(root):
+def test_pagination(root):
     def toc(name, number, target):
         path = root / name
         with pymupdf.open() as pdf:
@@ -235,6 +235,6 @@ def pagination(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        for check in (template, evidence, workspace, pagination):
+        for check in (test_template, test_evidence, test_workspace, test_pagination):
             check(Path(tmp))
             print("PASS", check.__name__)

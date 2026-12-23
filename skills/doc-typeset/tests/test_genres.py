@@ -22,7 +22,8 @@ from layout_template import extract
 from office_check import check
 
 
-def test(directory):
+def test_genres(tmp_path):
+    directory = tmp_path
     draft = directory / "sample.md"
     draft.write_text("""---
 title: 资料来源与排版测试
@@ -137,7 +138,9 @@ toc: false
     assert out.styles["Normal"].font.name == "Arial"
     assert out.styles["Normal"].paragraph_format.first_line_indent.pt == 22
     assert out.styles["Source Attribution"].font.size.pt == 9
-    out = run("flat", "--template", original, "--style-map", m, "--indent", "0pt")
+    saved = directory / "original-layout.json"
+    out = run("flat", "--template", original, "--style-map", m, "--indent", "0pt", "--save-layout", saved)
+    assert json.loads(saved.read_text(encoding="utf-8"))["body"]["indent"] == 22
     assert out.styles["Normal"].paragraph_format.first_line_indent.pt == 0
     m.write_text('{"body":"missing"}')
     run("bad", "--template", original, "--style-map", m, fail=True)
@@ -145,5 +148,5 @@ toc: false
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
-        test(Path(d))
+        test_genres(Path(d))
     print("PASS genre-sensitive notes, source lines, custom Word roles and overrides")

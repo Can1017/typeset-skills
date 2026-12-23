@@ -64,21 +64,24 @@ def render_mermaid_blocks(md_text: str, out_dir: Path, rel_base: Optional[Path] 
                     mmd_file = out_dir / f"mermaid_{idx}.mmd"
                     png_file = out_dir / f"mermaid_{idx}.png"
                     mmd_file.write_text("".join(body), encoding="utf-8")
-                    res = subprocess.run(
-                        [mmdc_bin, "-i", str(mmd_file), "-o", str(png_file), "-s", "2", "-b", "white"],
-                        check=False,
-                        capture_output=True,
-                        text=True,
-                        timeout=60,
-                    )
-                    if res.returncode == 0 and png_file.is_file() and png_file.stat().st_size > 0:
+                    try:
+                        res = subprocess.run(
+                            [mmdc_bin, "-i", str(mmd_file), "-o", str(png_file), "-s", "2", "-b", "white"],
+                            check=False,
+                            capture_output=True,
+                            text=True,
+                            timeout=60,
+                        )
+                    except (OSError, subprocess.TimeoutExpired):
+                        res = None
+                    if res is not None and res.returncode == 0 and png_file.is_file() and png_file.stat().st_size > 0:
                         rendered += 1
                         img_ref = (
                             os.path.relpath(png_file, rel_base).replace(os.sep, "/")
                             if rel_base
-                            else str(png_file)
+                            else png_file.resolve().as_posix()
                         )
-                        out.append(f"\n![流程图 {idx}]({img_ref})\n\n")
+                        out.append(f"\n![流程图 {idx}](<{img_ref}>)\n\n")
                         i = close_idx + 1
                         continue
                     skipped = True

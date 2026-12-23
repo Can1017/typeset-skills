@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+from urllib.parse import unquote
 from typing import Dict, List, Optional
 
 from doc_config import (
@@ -214,7 +216,7 @@ def cap_typst_image_heights(typ_src: str, max_h_mm: int = 175) -> str:
 # ---------------------------------------------------------------------------
 
 def _resolve_typst_root(input_dir: Path, typst_source: str) -> Path:
-    """Widen Typst project root just enough to cover valid relative parent image paths (e.g. ../figures/...)."""
+    """Compatibility helper for callers compiling from paths. build_pdf stages images separately."""
     base = input_dir.resolve()
     dirs = [base]
     for raw_path in re.findall(r'\bimage\(\s*"([^"]+)"', typst_source):
@@ -282,6 +284,7 @@ def build_pdf(
     input_md: Path,
     output_pdf: Path,
     *,
+    markdown_text: str | None = None,
     preset: str = "auto",
     mode: str = "auto",
     toc_opt: str = "auto",
@@ -305,7 +308,7 @@ def build_pdf(
     import typst
 
     pandoc_bin = find_pandoc()
-    md_text = input_md.read_text(encoding="utf-8")
+    md_text = markdown_text if markdown_text is not None else input_md.read_text(encoding="utf-8")
     meta, md_no_fm = parse_frontmatter(md_text)
 
     doc_title = meta.get("title", "").strip()
@@ -440,7 +443,9 @@ def build_pdf(
         ]
         if not use_highlight:
             pandoc_cmd.insert(-2, "--syntax-highlighting=none")
-        subprocess.run(pandoc_cmd, check=True)
+        manifest = Path(folder) / "images"
+        subprocess.run(pandoc_cmd, check=True, env=dict(os.environ, TYPESET_IMAGE_MANIFEST=str(manifest)))
+        images = manifest.read_bytes().decode("utf-8").split("\0") if manifest.is_file() else []
         raw_typ = body_typ.read_text(encoding="utf-8")
 
     if crossrefs:
@@ -736,9 +741,10 @@ def build_pdf(
     quote_fill="none" if eff_callout_style=="plain" else 'rgb("#F7F5F0")'
     quote_ink="black" if eff_callout_style=="plain" else 'rgb("#2C313A")'
     # Keep number + short unit / date tokens indivisible in Typst without mutating extracted text
+    from unit_breaks import ENGINEERING, OTHER
     unit_keep_rule = (
-        r'#show regex("\d+(?:\.\d+)?[ ]?(?:(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt)(?-u:\b)|'
-        r'[%‰]|米|厘米|毫米|千米|公里|克|千克|秒|分钟|分|时|天|年|月|日|倍|人|个|次|元)"): it => box(it)'
+        r'#show regex("\d+(?:\.\d+)?[ ]?(?:(?:' + ENGINEERING +
+        r')(?-u:\b)|' + OTHER + r')"): it => box(it)'
     )
     tbl_pad_y = round(5.0 * table_scale, 2) if profile else 5
     fig_gap = 16
@@ -932,29 +938,24 @@ def build_pdf(
 {body_flow}
 """
 
-    source = tempfile.NamedTemporaryFile(dir=input_md.parent, prefix=".tmp_", suffix=".typ",
-                                         mode="w", encoding="utf-8", delete=False)
-    tmp_typ = Path(source.name)
-    try:
-        with source:
-            source.write(full_typ)
+    # Compile in memory. Keep the document directory read-only, including when
+    # images come from a parent folder or a temporary Mermaid render.
+    with tempfile.TemporaryDirectory(prefix="typeset-assets-") as td:
+        assets = Path(td)
+        for name, ref in zip(images[::2], images[1::2]):
+            if not re.fullmatch(r"asset-\d+(?:\.[a-zA-Z0-9]+)?", name):
+                raise ValueError("Invalid temporary image name")
+            source = (input_md.parent / unquote(ref)).resolve()
+            if not source.is_file():
+                raise ValueError(f"Missing local image: {ref}")
+            shutil.copyfile(source, assets / name)
         extra_fonts = discover_user_font_paths()
-        typst_root = _resolve_typst_root(input_md.parent, full_typ)
-        pdf_bytes = typst.compile(
-            str(tmp_typ),
-            root=str(typst_root),
-            font_paths=extra_fonts if extra_fonts else None,
+        output_pdf.write_bytes(
+            typst.compile(full_typ.encode("utf-8"), root=str(assets), font_paths=extra_fonts if extra_fonts else None)
         )
-        output_pdf.write_bytes(pdf_bytes)
-    finally:
-        if tmp_typ.exists():
-            tmp_typ.unlink()
 
     print(
         f"[PDF] Built: {output_pdf} "
         f"(preset={eff_preset}, font_pack={eff_font_pack}, mode={eff_mode}, toc={use_toc}, cover={use_cover}, "
         f"numbering={use_numbering}, indent={first_indent}, theme={eff_theme}, highlight={use_highlight})"
     )
-
-
-

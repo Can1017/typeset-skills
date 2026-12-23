@@ -17,9 +17,9 @@ from pathlib import Path
 from io import BytesIO
 from zipfile import ZipFile
 
+from new_outputs import check_new, new_outputs
 from deck import (
     NS,
-    atomic,
     guard,
     index,
     parse_slide_list,
@@ -401,12 +401,20 @@ def revise(
     objects=None,
     strict_impact=False,
     impact_pages="",
+    impact_report=None,
 ):
     guard(output, ".pptx", source, plan, fresh=True)
     if source.suffix.lower() != ".pptx":
         raise ValueError("Only PPTX revisions are supported")
     backup = output.with_suffix(".original.pptx")
     report = output.with_suffix(".changes.json")
+    comparison = output.with_suffix(".comparison")
+    if impact_report is not None:
+        if any(p.resolve() in impact_report.resolve().parents for p in (output, backup, report, comparison)):
+            raise ValueError("Choose a diagnostic path outside all delivery paths")
+        guard(impact_report, ".json", source, plan, report, fresh=True)
+    if visual:
+        check_new([comparison])
     for path in (backup, report):
         guard(path, path.suffix, source, plan, fresh=True)
     if objects is not None and not isinstance(objects, dict):
@@ -463,7 +471,7 @@ def revise(
 
         if objects:
             import native_edit
-            from chart_review import read_chart
+            from chart_review import read_chart, series_unit
 
             inbound = native_edit.counts(z)
             data_changes: list[dict] = []
@@ -512,7 +520,8 @@ def revise(
                                                     {
                                                         "slide": n,
                                                         "source_kind": "chart",
-                                                        "percent": "%" in (info["series"][s_idx]["label"] + info["title"]),
+                                                        "percent": series_unit(info["series"][s_idx], info["title"])
+                                                        in ("%", "‰"),
                                                         "category": cat,
                                                         "old": ov,
                                                         "new": nv,
@@ -576,9 +585,9 @@ def revise(
                 updates["[Content_Types].xml"] = ct_new
 
         changed = sorted(changed_any)
-        with atomic(backup, ".pptx", source, fresh=True) as dest:
-            shutil.copyfile(source, dest)
-        with atomic(output, ".pptx", source, fresh=True) as temp:
+        with new_outputs(backup, report, output, directories=[comparison] if visual else []) as staged:
+            staged_backup, staged_report, temp = staged[:3]
+            shutil.copyfile(source, staged_backup)
             with ZipFile(temp, "w") as dst:
                 for entry in z.infolist():
                     name = entry.filename
@@ -658,28 +667,41 @@ def revise(
                 visual=False,
             )
             if strict_impact and impact_review:
-                write_json(report, summary, source, plan)
-                raise ValueError(
-                    f"Found {len(impact_review)} potentially stale linked value(s); review {report}"
-                )
+                if impact_report is not None:
+                    with new_outputs(impact_report) as (diagnostic,):
+                        write_json(diagnostic, {"impact_review": impact_review}, source, plan)
+                raise ValueError(f"Found {len(impact_review)} potentially stale linked value(s); review [IMPACT] above")
             if visual:
-                folder = output.with_suffix(".comparison")
+                folder = staged[3]
                 folder.mkdir()
                 allow_spec = ",".join(map(str, sorted(changed_visual))) if changed_visual else ""
-                res = inspect(temp, folder, engine, baseline=backup, allow=allow_spec)
-                res["source"] = str(output)
-                write_json(folder / "render.json", res)
+                res = inspect(temp, folder, engine, baseline=staged_backup, allow=allow_spec)
+                # Preview manifests are consumed after staging directories have gone.
+                for manifest in (folder / "render.json", folder / "baseline" / "render.json"):
+                    if manifest.is_file():
+                        record = json.loads(manifest.read_text(encoding="utf8"))
+                        record["source"] = str(backup if manifest.parent != folder else output)
+                        for field in ("sheet", "pdf"):
+                            if record.get(field):
+                                record[field] = str(comparison / Path(record[field]).relative_to(folder))
+                        record["slide_images"] = [
+                            str(comparison / Path(pic).relative_to(folder)) for pic in record.get("slide_images", [])
+                        ]
+                        write_json(manifest, record)
                 summary.update(
-                    visual=True, comparison=str(folder), issues=res["issues"], diff=res["changes"]
+                    visual=True,
+                    comparison=str(comparison),
+                    issues=res["issues"],
+                    warnings=res.get("warnings", []),
+                    diff=res["changes"],
                 )
                 shown = {p["slide"] for p in res["pages_detail"]}
                 summary["unrendered"] = [p["slide"] for p in pages if p["slide"] not in shown]
                 if res["issues"] or any(c["unexpected"] for c in res["changes"]):
-                    write_json(report, summary, source, plan)
-                    raise ValueError(f"Review visual differences before publishing: {report}")
+                    raise ValueError(f"Review visual differences before publishing: {res['issues']} {res['changes']}")
             if identity() != version:
                 raise ValueError("Source changed while reviewing. Use the current version.")
-            write_json(report, summary, source, plan)
+            write_json(staged_report, summary, source, plan)
     return summary
 
 
@@ -692,6 +714,7 @@ def main():
     )
     ap.add_argument("--objects", type=Path, help="Object IDs with scoped text, cell and series edits")
     ap.add_argument("--notes", type=Path, default=None, help='Notes JSON, e.g. {"1":"新讲稿..."}')
+    ap.add_argument("--impact-report", type=Path, help="Optional fresh JSON path for a blocked strict-impact review")
     ap.add_argument("--impact-pages", default="", help="Also check these pages for the same quantities, e.g. 1,3-4")
     ap.add_argument("--keep", default="", help="Additional explicit locks, e.g. 1,3-4")
     ap.add_argument("--engine", choices=["auto", "powerpoint", "libreoffice"], default="auto")
@@ -723,6 +746,7 @@ def main():
                 notes=notes,
                 strict_impact=args.strict_impact,
                 impact_pages=args.impact_pages,
+                impact_report=args.impact_report,
             )
         )
     except (OSError, ValueError, RuntimeError, KeyError) as exc:

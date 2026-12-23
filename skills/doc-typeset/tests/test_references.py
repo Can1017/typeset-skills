@@ -14,7 +14,7 @@ from check_draft import inspect
 from office_check import check
 
 
-def run():
+def test_references():
     with TemporaryDirectory() as t:
         base = Path(t)
 
@@ -66,4 +66,4 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    test_references()

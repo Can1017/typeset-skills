@@ -18,7 +18,46 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RepoDir = (Resolve-Path $PSScriptRoot).Path
+if (([int]$Update.IsPresent + [int]$Uninstall.IsPresent + [int]$Doctor.IsPresent) -gt 1) {
+    throw 'Select only one of -Update, -Uninstall or -Doctor.'
+}
+
+function Get-TypesetLinkPath([string]$Path, [string]$Parent) {
+    foreach ($Prefix in @('\??\', '\\?\')) {
+        if ($Path.StartsWith($Prefix, [StringComparison]::Ordinal)) {
+            $Path = $Path.Substring($Prefix.Length)
+            if ($Path.StartsWith('UNC\', [StringComparison]::OrdinalIgnoreCase)) {
+                $Path = '\\' + $Path.Substring(4)
+            }
+            break
+        }
+    }
+    if (-not [IO.Path]::IsPathRooted($Path)) { $Path = Join-Path $Parent $Path }
+    return [IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+
+function Invoke-TypesetDoctor {
+    foreach ($Name in @('python', 'py', 'uv')) {
+        $Commands = Get-Command $Name -CommandType Application -All -ErrorAction SilentlyContinue
+        foreach ($Command in $Commands) {
+            if ($Command.Source -match '\\Microsoft\\WindowsApps\\python(?:3)?\.exe$') { continue }
+            $Prefix = @()
+            if ($Name -eq 'py') { $Prefix = @('-3') }
+            if ($Name -eq 'uv') {
+                & $Command.Source run --no-project --script $DoctorPath --skill $Skill
+                return
+            }
+            & $Command.Source @Prefix -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
+            if ($LASTEXITCODE -ne 0) { continue }
+            & $Command.Source @Prefix $DoctorPath --skill $Skill
+            return
+        }
+    }
+    Write-Warning 'Doctor requires Python 3.10+ (python or py -3) or uv.'
+    $global:LASTEXITCODE = 2
+}
+
+$RepoDir = (Resolve-Path -LiteralPath $PSScriptRoot).Path
 $SkillsRoot = Join-Path $RepoDir "skills"
 [string[]]$Selected = if ($Skill -eq "all") { "doc-typeset", "ppt-typeset" } else { $Skill }
 $DoctorPath = Join-Path $RepoDir "shared\doctor.py"
@@ -26,7 +65,7 @@ if (-not (Test-Path -LiteralPath $DoctorPath)) {
     $DoctorPath = Join-Path $SkillsRoot "$($Selected[0])\scripts\doctor.py"
 }
 if ($Doctor) {
-    python $DoctorPath --skill $Skill
+    Invoke-TypesetDoctor
     exit $LASTEXITCODE
 }
 
@@ -59,9 +98,8 @@ foreach ($Name in $Selected) {
         $Owned = $false
         $IsLink = $Item -and ($Item.LinkType -in @("SymbolicLink", "Junction"))
         if ($IsLink -and $Item.Target) {
-            $Dest = @($Item.Target)[0]
-            if (-not [IO.Path]::IsPathRooted($Dest)) { $Dest = Join-Path $Parent $Dest }
-            $Owned = [IO.Path]::GetFullPath($Dest).TrimEnd('\') -eq [IO.Path]::GetFullPath($Src).TrimEnd('\')
+            $Dest = Get-TypesetLinkPath (@($Item.Target)[0]) $Parent
+            $Owned = $Dest -ieq (Get-TypesetLinkPath $Src $Parent)
         }
         if ($Uninstall -and -not $Owned) { continue }
         if (-not $Uninstall -and $Owned) { continue }
@@ -86,8 +124,8 @@ foreach ($Name in $Selected) {
 }
 
 if ($Skipped) { exit 1 }
-if (-not $Uninstall -and (Get-Command python -ErrorAction SilentlyContinue)) {
-    python $DoctorPath --skill $Skill
+if (-not $Uninstall) {
+    Invoke-TypesetDoctor
     if ($LASTEXITCODE -ne 0) { Write-Warning "Run install.ps1 -Doctor to check missing dependencies" }
 }
 Write-Host "Done! Start a new session in your agent harness."

@@ -31,6 +31,21 @@ def _fit(text, w, h, size):
     raise ValueError("Diagram label exceeds available space. Split the slide or shorten the text.")
 
 
+def _heading(text, width, height, size):
+    """Keep a CJK heading on one line or balance two lines without splitting tokens."""
+    text = bind_units(str(text))
+    if re.fullmatch(r"[\u3400-\u9fff]{4,}", text) and _width(text) * size > (width - 0.08) * 68:
+        # Keep nearly fitting labels on one line when half a point is enough.
+        if _width(text) * (size - 0.5) <= (width - 0.08) * 68:
+            size -= 0.5
+        else:
+            mid = (len(text) + 1) // 2
+            head, tail = text[:mid], text[mid:]
+            if height * 72 >= 2 * 10 * 1.32 + 1.8:
+                text = head + "\n" + tail
+    return text, _fit(text, width, height, size)
+
+
 def _surface(palette, accent, weight):
     if not palette.get("night"):
         return _blend(accent, weight)
@@ -270,14 +285,15 @@ def render_timeline(slide, spec: dict, rect: tuple[float, float, float, float], 
         box_w = col_w - 0.20
         bx = cx - box_w / 2
         t_y = spine_y + diam / 2 + 0.32
+        heading, font = _heading(ev["title"], box_w, 0.46, 14.0 if n <= 4 else 12.5)
         kit.add_textbox(
             slide,
             bx,
             t_y,
             box_w,
             0.46,
-            str(ev["title"]),
-            size_pt=_fit(ev["title"], box_w, 0.46, 14.0 if n <= 4 else 12.5),
+            heading,
+            size_pt=font,
             color=dark,
             bold=True,
             align=PP_ALIGN.CENTER,
@@ -314,7 +330,9 @@ def render_layers(slide, spec: dict, rect: tuple[float, float, float, float], pa
 
     gap = 0.16
     row_h = (h - gap * (n - 1)) / n
-    label_w = min(2.35, w * 0.24)
+    label_size = 13.5 if n <= 4 else 12.0
+    desired = max(_width(layer["name"]) for layer in layers) * label_size / 68 + 0.28
+    label_w = max(min(2.35, w * 0.24), min(desired, w * 0.28))
     has_notes = any(str(layer.get("note") or "").strip() for layer in layers)
     note_w = min(2.25, w * 0.21) if has_notes else 0.0
     body_x = x + label_w + 0.18
@@ -334,14 +352,15 @@ def render_layers(slide, spec: dict, rect: tuple[float, float, float, float], pa
         hdr.fill.fore_color.rgb = accent if hl else _surface(palette, slate, 0.14)
         hdr.line.fill.background()
         kit.clear_shape_shadow(hdr)
+        heading, font = _heading(layer["name"], label_w - 0.20, row_h - 0.08, label_size)
         kit.add_textbox(
             slide,
             x + 0.10,
             ry + 0.04,
             label_w - 0.20,
             row_h - 0.08,
-            str(layer["name"]),
-            size_pt=13.5 if n <= 4 else 12.0,
+            heading,
+            size_pt=font,
             color=kit.PALETTE_DEFAULT["dark"] if hl and palette.get("night") else (palette["white"] if hl else dark),
             bold=True,
             align=PP_ALIGN.CENTER,

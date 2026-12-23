@@ -242,6 +242,33 @@ def branded_layouts(prs):
     return best(covers), best(bodies)
 
 
+def needs_reflow(prs, layout):
+    """Recognize legacy narrow layouts left at 4:3 coordinates on a wide slide."""
+    if layout.name in NAMES.values():
+        return False
+    boxes = [
+        p
+        for p in layout.placeholders
+        if p.placeholder_format.type in TITLES + TEXT and all(v is not None for v in (p.left, p.top, p.width, p.height))
+    ]
+    titles = [p for p in boxes if p.placeholder_format.type in TITLES]
+    bodies = [p for p in boxes if p.placeholder_format.type in TEXT and p.placeholder_format.type != PH.SUBTITLE]
+    if not titles or not bodies:
+        return False
+    title = titles[0]
+    return (
+        max(p.left + p.width for p in boxes) < prs.slide_width * 0.78
+        or title.width < prs.slide_width * 0.38
+        or any(
+            p.left < title.left + title.width
+            and p.left + p.width > title.left
+            and p.top < title.top + title.height
+            and p.top + p.height > title.top
+            for p in bodies
+        )
+    )
+
+
 def choose(prs, item, role, explicit):
     if explicit:
         return match_layout(prs, explicit)

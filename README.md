@@ -90,10 +90,10 @@ typeset-skills/
 
 ## 使用前
 
-当前开发版为 `1.0.0-rc.2`，尚未发布正式版。每个技能都自带 [版本号](VERSION)、许可证和诊断脚本。初次运行需要安装依赖。请在新的输出路径创建成品，保留原稿与手改版。`doctor.py` 用于发现环境缺项，实际渲染请按各技能的交付流程执行。
+当前开发版为 `1.0.0-rc.3`，尚未发布正式版。每个技能都自带 [版本号](VERSION)、许可证和诊断脚本。初次运行需要安装依赖。请在新的输出路径创建成品，保留原稿与手改版。`doctor.py` 用于发现环境缺项，实际渲染请按各技能的交付流程执行。
 
 - Word 严格控制页数可用 `--balance --target-pages 2 --strict-pages`。要求同版时明确选择 Word 或 LibreOffice 导出。
-- PPT 陌生模板先用 `--template` 试排，正式稿可以加 `--verify-render`。局部改数加 `--strict-impact`，需要关联其他页时用 `--impact-pages`。
+- PPT 陌生模板先用 `--template` 试排，正式稿可以加 `--verify-render`。局部改数加 `--strict-impact`，需要关联其他页时用 `--impact-pages`。阻断后可以沿用原定的输出路径。仅在需要保存诊断时加 `--impact-report out/review.json`。
 - 发布检查涵盖结构、人工核对、Office 渲染与盲评。只有同题证据可比较，回归通过率不表示审美高低。
 
 ## 安装方式（支持按需单独下载）
@@ -131,6 +131,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 all
 powershell -ExecutionPolicy Bypass -File .\install.ps1 ppt-typeset -Doctor
 powershell -ExecutionPolicy Bypass -File .\install.ps1 ppt-typeset -Uninstall
 ```
+
+更新、卸载和环境诊断每次只选一项。Windows 会依次尝试可用的 `python`、`py -3` 和 `uv`，跳过 Microsoft Store 的 Python 占位别名。卸载只会移除指回本仓库的链接。`--force` 或 `-Force` 可以替换其他链接，遇到真实目录会保留并报错。
 
 ### 方式三：Git Sparse Checkout 仅拉取单个技能目录
 

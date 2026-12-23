@@ -1,6 +1,6 @@
 [project]
 name = "typeset-skills"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 description = "Chinese & bilingual AI Agent skills for print-grade PDF, editable Word (.docx), and native editable PowerPoint (.pptx)"
 readme = "README.md"
 license = { text = "MIT" }
@@ -15,5 +15,7 @@ select = ["E9", "F", "B023", "PLW1510"]
 ignore = []
 
 [tool.pytest.ini_options]
-testpaths = ["skills/ppt-typeset/tests", "evals"]
-addopts = "-q"
+pythonpath = ["evals"]
+testpaths = ["skills", "scripts", "evals"]
+python_files = ["test_*.py", "run_smoke_tests.py"]
+addopts = "-q --import-mode=importlib"

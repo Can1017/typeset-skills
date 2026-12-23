@@ -174,9 +174,10 @@ def evidence(slide, item, rect, palette=None):
     elif "figure" in item:
         image_pages.picture(slide, item["figure"], rect, item)
     elif "table" in item:
+        canvas = kit.RGBColor.from_string(item["canvas_color"]) if item.get("canvas_color") else None
         if item.get("caption"):
             kit.add_textbox(
-                slide, x, y, w, 0.45, item["caption"], 15, kit.PALETTE_DEFAULT["slate"], True
+                slide, x, y, w, 0.45, item["caption"], 15, kit.PALETTE_DEFAULT["white" if canvas else "slate"], True
             )
             y += 0.55
             h -= 0.55
@@ -198,8 +199,9 @@ def evidence(slide, item, rect, palette=None):
             highlight_rows=selected,
             accent=accent,
             accent_soft=subtle,
+            dark_canvas=canvas,
         )
-        if item.get("tone") == "vivid":
+        if canvas is None and item.get("tone") == "vivid":
             for cell in tab.rows[0].cells:
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = accent
@@ -575,6 +577,13 @@ def build(
             or any(k in item for k in ("highlight", "region", "ink", "accent", "visual"))
         )
         bindings = slots.get(str(n), slots.get("default", {}))
+        if template and not visual and not bindings and not layouts.get(str(n), layout) and role != "cover":
+            candidate = layouts_api.choose(prs, item, role, None)
+            if layouts_api.needs_reflow(prs, candidate):
+                branded = candidate
+                visual = True
+                if "table" in item or "chart" in item:
+                    item.setdefault("visual", "top")
         if visual:
             from deck import related
 
@@ -672,7 +681,7 @@ def build(
             audit = audit_pptx(deck, set(), template_path=template if verify_art else None)
             failures = [i for i in audit["issues"] if i["severity"]=="error" or
                         i["code"] in {"CHART_INDICATOR_MISMATCH","MISSING_TEMPLATE_ART","CHART_TABLE_MISMATCH"}]
-            rendered = inspect(deck, deck.parent / "preview", verify_engine, sheet=False)
+            rendered = inspect(deck, deck.parent / "preview", verify_engine, sheet=False, strict=True)
             failures.extend(rendered["issues"] + rendered["warnings"])
             if failures:
                 raise ValueError(f"Rendered delivery check failed: {failures[:6]}")

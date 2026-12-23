@@ -8,13 +8,14 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
-from typing import Optional
+from contextlib import ExitStack
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
@@ -227,7 +228,7 @@ def main():
             if page["width"]-page["left"]-page["right"]<40 or page["height"]-page["top"]-page["bottom"]<40:
                 ap.error("模板可用版心小于 40 mm")
             if args.save_layout:
-                saved_profile = dict(layout)
+                saved_profile = deepcopy(layout)
             layout["page"] = page
             if args.section_start:
                 if len(layout.get("word",{}).get("sections",[]))!=len(args.section_start)+1:
@@ -325,39 +326,20 @@ def main():
         margin_lr=args.margin_lr,
         layout=layout,
     )
-    mermaid_ctx: Optional[tempfile.TemporaryDirectory] = None
-    active_md = in_md
-    staged_md_path: Optional[Path] = None
-    if re.search(r"^\s*(`{3,}|~{3,})\s*mermaid\b", raw, re.M | re.I):
-        mermaid_ctx = tempfile.TemporaryDirectory(dir=in_md.parent, prefix=".mermaid_stage_")
-        m_dir = Path(mermaid_ctx.name)
-        rendered_md, m_count, m_skipped = render_mermaid_blocks(raw, m_dir, rel_base=in_md.parent)
-        if m_count:
-            tmp_md_fd = tempfile.NamedTemporaryFile(
-                dir=in_md.parent, prefix=".tmp_mermaid_", suffix=".md", mode="w", encoding="utf-8", delete=False
-            )
-            with tmp_md_fd:
-                tmp_md_fd.write(rendered_md)
-            staged_md_path = Path(tmp_md_fd.name)
-            active_md = staged_md_path
-            raw = rendered_md
-            print(f"[Mermaid] 已使用本机 mmdc 自动渲染 {m_count} 张流程图")
-        elif m_skipped:
-            print("[Warning] 检测到 ```mermaid 代码块，但本机未安装 mmdc；请先安装 mermaid-cli 或预先转为 SVG/PNG 图片")
 
     def typeset_pdf(dest):
-        build_pdf(active_md, dest, **options)
+        build_pdf(in_md, dest, **options)
         if args.balance and args.balance_scope != "locked":
             from layout_review import balance
             sec_texts = None if layout else _split_md_pagebreak_sections(raw)
             balance(
                 dest,
-                lambda path: build_pdf(active_md, path, compact=True, balance_scope=args.balance_scope, **options),
-                gentle_trial=lambda path: build_pdf(active_md, path, compact="gentle", balance_scope=args.balance_scope, **options),
+                lambda path: build_pdf(in_md, path, compact=True, balance_scope=args.balance_scope, **options),
+                gentle_trial=lambda path: build_pdf(in_md, path, compact="gentle", balance_scope=args.balance_scope, **options),
                 section_texts=sec_texts,
                 section_trial=(
                     (lambda path, base_compact, tight_map: build_pdf(
-                        active_md, path, compact=base_compact, section_tight=tight_map, **options
+                        in_md, path, compact=base_compact, section_tight=tight_map, **options
                     ))
                     if sec_texts
                     else None
@@ -365,7 +347,18 @@ def main():
                 target_pages=args.target_pages,
             )
 
-    try:
+    with ExitStack() as resources:
+        if re.search(r"^\s*(`{3,}|~{3,})\s*mermaid\b", raw, re.M | re.I):
+            if shutil.which("mmdc"):
+                folder = resources.enter_context(tempfile.TemporaryDirectory(prefix="typeset-mermaid-"))
+                raw, count, skipped = render_mermaid_blocks(raw, Path(folder))
+                if count:
+                    options["markdown_text"] = raw
+                    print(f"[Mermaid] 已使用本机 mmdc 自动渲染 {count} 张流程图")
+                if skipped:
+                    print("[Warning] 未能渲染部分 Mermaid 图，已保留源码")
+            else:
+                print("[Warning] 本机未安装 mmdc，Mermaid 图表保留为代码块")
         if args.verify_pdf:
             from content_check import compare_pdf
             with tempfile.TemporaryDirectory() as folder:
@@ -377,7 +370,7 @@ def main():
             from content_check import compare
             with tempfile.TemporaryDirectory() as folder:
                 expected = Path(folder) / "expected.docx"
-                build_docx(active_md, expected, check_text=True, **options)
+                build_docx(in_md, expected, check_text=True, **options)
                 compare(expected, args.verify_docx)
             return
         target_dir = args.preview.parent if args.preview else out_pdf.parent
@@ -393,7 +386,7 @@ def main():
                 def variant_pdf(index,name):
                     dest = Path(folder) / f"variant{index}.pdf"
                     if name in FONT_PACKS:
-                        build_pdf(active_md, dest, **dict(options, font_pack=name))
+                        build_pdf(in_md, dest, **dict(options, font_pack=name))
                         return dest, name
                     try:
                         profile = extract(reference(name))
@@ -406,14 +399,14 @@ def main():
                         ap.error("模板可用版心小于 40 mm")
                     profile["page"] = dims
                     print(f"Template {index+1}  {name}")
-                    build_pdf(active_md,dest,**dict(options,layout=profile))
+                    build_pdf(in_md,dest,**dict(options,layout=profile))
                     return dest, f"Template {index+1}"
                 with new_outputs(*outputs) as targets:
                     gallery(targets[0], variants, args.preview_page, variant_pdf)
                 print(f"预览已保存 {args.preview}")
                 return
             if keep_word or args.pdf_engine in ("libreoffice","word"):
-                build_docx(active_md, docx, **options)
+                build_docx(in_md, docx, **options)
             from_word = need_pdf and args.pdf_engine=="libreoffice"
             if from_word or (args.refresh_toc and keep_word):
                 from word_layout import render_with_toc
@@ -459,11 +452,6 @@ def main():
                     save_layout(targets[reference(args.save_layout)], saved_profile, quiet=True)
             for target in outputs:
                 print(f"已生成 {target}")
-    finally:
-        if staged_md_path and staged_md_path.exists():
-            staged_md_path.unlink(missing_ok=True)
-        if mermaid_ctx is not None:
-            mermaid_ctx.cleanup()
 
 
 if __name__ == "__main__":

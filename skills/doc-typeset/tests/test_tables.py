@@ -29,7 +29,7 @@ def sample(root, name, second_x):
     return path
 
 
-def run(root):
+def test_tables(root):
     bad = sample(root, "bad.pdf", 132)
     good = sample(root, "good.pdf", 200)
     assert "表格相邻列文字疑似重叠" in audit(bad)["pages"][0]["warnings"]
@@ -58,5 +58,5 @@ def run(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder))
+        test_tables(Path(folder))
     print("PASS table layout and visual comparison")

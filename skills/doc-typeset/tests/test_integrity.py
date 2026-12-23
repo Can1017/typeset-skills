@@ -31,7 +31,7 @@ def rejects(fn):
     raise AssertionError("Unexpected acceptance")
 
 
-def run(root):
+def test_integrity(root):
     src = root / "sample.docx"
     out = root / "revised.docx"
     d = Document()
@@ -103,5 +103,5 @@ def run(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder))
+        test_integrity(Path(folder))
     print("PASS tracked changes, comment anchors, cell positions, style and private staging")

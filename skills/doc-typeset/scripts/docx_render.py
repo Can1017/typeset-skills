@@ -22,6 +22,7 @@ def build_docx(
     input_md: Path,
     output_docx: Path,
     *,
+    markdown_text: str | None = None,
     preset: str = "auto",
     mode: str = "auto",
     toc_opt: str = "auto",
@@ -52,7 +53,7 @@ def build_docx(
     from docx.shared import Mm, Pt, RGBColor
     from docx.text.paragraph import Paragraph
 
-    md_text = input_md.read_text(encoding="utf-8")
+    md_text = markdown_text if markdown_text is not None else input_md.read_text(encoding="utf-8")
     meta, md_no_fm = parse_frontmatter(md_text)
     doc_title = meta.get("title", "").strip() or input_md.stem
     first_h_m = re.search(r"^#\s+", md_no_fm, re.M)
@@ -230,7 +231,7 @@ def build_docx(
                 if not out_png.exists():
                     with pymupdf.open(str(src_svg)) as sdoc:
                         sdoc[0].get_pixmap(dpi=300, alpha=True).save(str(out_png))
-                return f"![{alt_txt}]({out_png.as_posix()})"
+                return f"![{alt_txt}](<{out_png.as_posix()}>)"
             except Exception:
                 return m.group(0)
 
@@ -794,43 +795,7 @@ def build_docx(
             map_sections(d, details, layout["_section_starts"])
     from reference_layout import format_references
     format_references(d,layout)
-    # Bind number + short unit / date spaces with NBSP in Word prose/tables (including cross-run boundaries)
-    from unit_breaks import bind_units
-
-    def protect_paragraph(p):
-        # Edit text nodes, not Run.text (which would discard drawings and fields).
-        if p.style and p.style.name == "Source Code":
-            return
-        nodes = []
-        for run in p.runs:
-            style = run.style.name if run.style else ""
-            if re.search("Verbatim|Code|Hyperlink|Literal", style, re.I):
-                nodes.append(None)
-                continue
-            for child in run._r:
-                if child.tag == qn("w:t"):
-                    nodes.append(child)
-                elif child.tag != qn("w:rPr"):
-                    nodes.append(None)
-        raw = "".join((node.text or "") if node is not None else "\n" for node in nodes)
-        bound = bind_units(raw)
-        offset = 0
-        for node in nodes:
-            if node is None:
-                offset += 1
-            else:
-                length = len(node.text or "")
-                if length:
-                    node.text = bound[offset:offset+length]
-                offset += length
-
-    for p in d.paragraphs:
-        protect_paragraph(p)
-    for tbl in d.tables:
-        for row in tbl.rows:
-            for cell in row.cells:
-                for p in cell.paragraphs:
-                    protect_paragraph(p)
+    protect_units(d)
     if check_text:
         check_tracked(d, tracked, callout_prefix)
     result = word_layout.inventory(d)
@@ -841,3 +806,56 @@ def build_docx(
     print(f"[DOCX] Built: {output_docx}")
 
 
+def protect_units(document):
+    """Bind in plain Word text nodes, including nested cells and foot/endnotes."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import qn, nsmap
+    from lxml import etree
+    from unit_breaks import bind_units
+
+    excluded = re.compile(r"verbatim|code|hyperlink|literal", re.I)
+    names = {s.style_id: s.name or "" for s in document.styles}
+
+    def protected(node, path):
+        style = node.find(path, namespaces=nsmap)
+        sid = style.get(qn("w:val"), "") if style is not None else ""
+        return excluded.search(sid + " " + names.get(sid, ""))
+
+    def apply(root):
+        changed = False
+        for p in root.iter(qn("w:p")):
+            if protected(p, "w:pPr/w:pStyle"):
+                continue
+            nodes = []
+            for run in p:
+                if run.tag != qn("w:r") or protected(run, "w:rPr/w:rStyle"):
+                    nodes.append(None)
+                    continue
+                for child in run:
+                    if child.tag == qn("w:t"):
+                        nodes.append(child)
+                    elif child.tag != qn("w:rPr"):
+                        nodes.append(None)
+            raw = "".join((t.text or "") if t is not None else "\n" for t in nodes)
+            bound = bind_units(raw)
+            if raw == bound:
+                continue
+            offset = 0
+            for t in nodes:
+                if t is None:
+                    offset += 1
+                else:
+                    end = offset + len(t.text or "")
+                    t.text = bound[offset:end]
+                    offset = end
+            changed = True
+        return changed
+
+    apply(document.element)
+    for rel in document.part.rels.values():
+        if rel.is_external or rel.reltype.rsplit("/", 1)[-1] not in ("footnotes", "endnotes"):
+            continue
+        part = rel.target_part
+        root = parse_xml(part.blob)
+        if apply(root):
+            part._blob = etree.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)

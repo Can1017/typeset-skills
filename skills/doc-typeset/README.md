@@ -26,6 +26,17 @@ uv run scripts/build_doc.py examples/lesson.md --template examples/journal.json 
 
 默认 Typst 优化的是 PDF。需要 Word 和 PDF 来自同一次试排时，选 `--pdf-engine word` 或 `--pdf-engine libreoffice`。随包提供 [MIT 授权](LICENSE) 和 [版本号](VERSION)。
 
+### 原稿所在目录只读时
+
+把 `-o` 指向可写目录。Markdown 里的本地图片仍以原稿目录为基准，含空格的路径可以写成 `![示意图](<../图表/主要 结果.svg>)`。本机有 `mmdc` 时会临时渲染 Mermaid，缺少工具或渲染失败时保留代码并提示。
+
+```bash
+uv run scripts/build_doc.py /path/to/draft.md --template /path/to/reference.docx \
+  --save-layout out/reference.json --indent 0pt -o out/brief
+```
+
+这份简报正文不缩进，保存的 JSON 仍保留范文原来的首行缩进。Word 会在正文、嵌套表格、脚注和尾注中保护 `3.3 V`、`12.5 Gbps` 等数字与单位。代码和链接保持原文。复杂公式与长单位仍需查看导出的页面。
+
 ## 快速开始
 
 依赖 [uv](https://docs.astral.sh/uv/) 与 [Pandoc](https://pandoc.org/installing.html)（Linux 建议预装 `fonts-noto-cjk` 与 `fonts-stix`；系统或用户字体目录中的霞鹜文楷会自动识别）。

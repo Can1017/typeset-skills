@@ -37,7 +37,7 @@ def run(*args, ok=True):
     return p.stdout + p.stderr
 
 
-def refs(root):
+def test_refs(root):
     md = root / "study.md"
     Image.new("RGB", (100, 60), "blue").save(root / "plot.png")
     md.write_text(
@@ -74,7 +74,7 @@ def refs(root):
         assert before == (docx.read_bytes(), pdf.read_bytes())
 
 
-def templates(root):
+def test_templates(root):
     seed = root / "seed.md"
     seed.write_text(
         "---\ntitle: SECRET_TITLE\nauthor: SECRET_AUTHOR\ncover: true\nheader: true\nnumbering: true\n---\n\n# One\n\n## Two\n\n| X | Y |\n|---|---|\n| a | b |\n",
@@ -126,7 +126,7 @@ def templates(root):
     run(source, "--template", profile, "-o", root / "invalid", ok=False)
 
 
-def pagination(root):
+def test_pagination(root):
     sys.path.insert(0, str(ROOT / "scripts"))
     from layout_review import balance
 
@@ -150,7 +150,7 @@ def pagination(root):
         assert len(book) == 1 and "Second" in book[0].get_text()
 
 
-def reviews(root):
+def test_reviews(root):
     gallery = root / "gallery.png"
     args = (
         EX / "lesson.md",
@@ -201,6 +201,6 @@ def reviews(root):
 
 if __name__ == "__main__":
     with TemporaryDirectory() as folder:
-        for test in (refs, templates, pagination, reviews):
+        for test in (test_refs, test_templates, test_pagination, test_reviews):
             test(Path(folder))
             print("PASS", test.__name__)

@@ -52,6 +52,13 @@ def revised(root, before, after, text, *, note=False, cell=False):
 @pytest.mark.parametrize(
     "old,new,text,kind",
     [
+        ([5, 2], [5, 3], "图 2、表 2、第 2 组、版本 2.0 与 v2.1。", None),
+        ([5, 2], [5, 3], "表 2 中周二还有 2 人", "direct_old_value"),
+        ([128, 126], [126, 130], "周一 126 人，周二 130 人", None),
+        ([128, 126], [126, 128], "周一 126 人 周二 128 人", None),
+        ([128, 126], [126, 128], "剩余 126 个", "derived_complement"),
+        ([128, 126], [126, 128], "周二 126 人 周一 126 人", "direct_old_value"),
+        ([128, 126], [126, 130], "周一 126 人，周二 126 人", "direct_old_value"),
         ([2, 1280], [2, 1260], "周二到场 1280 人", "direct_old_value"),
         ([2, 1280], [2, 1260], "周二到场 1,280 人", "direct_old_value"),
         ([2, -12.5], [2, -11.5], "净额 −12.5", "direct_old_value"),
@@ -97,8 +104,23 @@ def test_strict_and_delivery(tmp_path):
     ops = {"1": [dict(id=num, series=1, expected=[980, 1280], values=[980, 1260])]}
     with pytest.raises(ValueError, match="stale"):
         revise(deck, tmp_path / "blocked.pptx", objects=ops, strict_impact=True, visual=False)
-    assert not (tmp_path / "blocked.pptx").exists()
-    out = tmp_path / "changed.pptx"
+    assert not list(tmp_path.glob("blocked.*"))
+    for path in ("blocked.pptx", "blocked.original.pptx", "blocked.comparison", "blocked.changes.json"):
+        with pytest.raises(ValueError, match="diagnostic path"):
+            revise(
+                deck,
+                tmp_path / "blocked.pptx",
+                objects=ops,
+                strict_impact=True,
+                impact_report=tmp_path / path / "blocked.json",
+            )
+    assert not list(tmp_path.glob("blocked.*"))
+    diagnostic = tmp_path / "diagnostic.json"
+    with pytest.raises(ValueError, match="stale"):
+        revise(deck, tmp_path / "blocked.pptx", objects=ops, strict_impact=True, impact_report=diagnostic)
+    assert "direct_old_value" in diagnostic.read_text(encoding="utf8")
+    assert not list(tmp_path.glob("blocked.*"))
+    out = tmp_path / "blocked.pptx"
     revise(deck, out, objects=ops, visual=False)
     assert any(i["code"] == "CHART_INDICATOR_MISMATCH" for i in audit_pptx(out, set())["issues"])
 
@@ -355,3 +377,152 @@ def test_dangerously_dense_layout_rejected(tmp_path):
         kit.add_compare_diagram(slide, 0, 0, 9, 5, [dict(title="试验", points=["不可容纳的描述" * 60] * 6)] * 4)
     with pytest.raises(ValueError, match="exceeds"):
         kit.add_flow_diagram(slide, 0, 0, 9, 4, [dict(title="特别长" * 50), dict(title="终点")])
+
+
+@pytest.mark.parametrize("symbol", ["¥", "￥", "$", "€", "£"])
+def test_currency_cell_prefix(tmp_path, symbol):
+    hits = revised(tmp_path, symbol + "1,280", symbol + "1,260", "金额 1,280 元", cell=True)
+    assert any(h["kind"] == "direct_old_value" for h in hits)
+
+
+@pytest.mark.parametrize(
+    "label,old,new,shown",
+    [
+        ("上座率(%)", 0.711, 0.7, "71.1%"),
+        ("上座率（％）", 0.7114, 0.7, "71.1％"),
+        ("变化率(%)", -0.125, -0.1, "−12.5%"),
+        ("变化率(‰)", 0.0125, 0.01, "12.5‰"),
+    ],
+)
+def test_fractional_series_stale_notes(tmp_path, label, old, new, shown):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    kit.add_chart(slide, 1, 2, 6, 4, ["周二", "周三"], {label: [old, 0.6]})
+    op = {"1": [dict(id=slide.shapes[-1].shape_id, series=1, expected=[old, 0.6], values=[new, 0.6])]}
+    kit.add_notes(slide, "周二上座率 " + shown)
+    kit.add_textbox(slide, 0, 0, 3, 1, shown).name = "Indicator 1 value"
+    kit.add_textbox(slide, 0, 1, 3, 1, "周二").name = "Indicator 1 label"
+    src, dst = tmp_path / "src.pptx", tmp_path / "dst.pptx"
+    deck.save(src)
+    with pytest.raises(ValueError, match="stale"):
+        revise(src, dst, objects=op, strict_impact=True)
+    assert not list(tmp_path.glob("dst.*"))
+    result = revise(src, dst, objects=op, visual=False)
+    assert {h["location"] for h in result["impact_review"]} == {"notes", "shape:Indicator 1 value"}
+    assert any(i["code"] == "CHART_INDICATOR_MISMATCH" for i in audit_pptx(dst, set())["issues"])
+
+
+def test_inherit_denominator_from_edited_page(tmp_path):
+    deck = Presentation()
+    summary = deck.slides.add_slide(deck.slide_layouts[6])
+    kit.add_textbox(summary, 1, 1, 7, 1, "周二使用率 32.0%，空余 2,720 席")
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    kit.add_textbox(slide, 0, 0, 7, 1, "合计 4,000 席")
+    kit.add_chart(slide, 1, 2, 6, 4, ["周一", "周二"], {"使用量": [1100, 1280]})
+    ops = {"2": [dict(id=slide.shapes[-1].shape_id, series=1, expected=[1100, 1280], values=[1100, 1260])]}
+    src, out = tmp_path / "src.pptx", tmp_path / "out.pptx"
+    deck.save(src)
+    report = revise(src, out, objects=ops, visual=False, keep="1", impact_pages="1")
+    assert {(r["slide"], r["kind"]) for r in report["impact_review"]} == {
+        (1, "derived_percentage"),
+        (1, "derived_complement"),
+    }
+
+
+@pytest.mark.parametrize(
+    "label,values,statement,mismatch",
+    [
+        ("飞行距离(m)", ["200", "250"], "F2 飞行距离为 266 米", True),
+        ("飞行距离(m)", ["200", "250"], "最大航程 266 m", True),
+        ("飞行距离(m)", ["200", "250"], "最大航程 250 m", False),
+        ("飞行距离(m)", ["200", "250"], "F2 高度 266 m", False),
+        ("飞行距离(m)", ["200", "250"], "F2 航程 266 m/s", False),
+        ("温度变化(°C)", ["-5", "-10"], "F2 温度变化 −12.5 ℃", True),
+        ("延迟(ms)", ["10", "25"], "F2 实测延迟 30 毫秒", True),
+        ("耗时(秒)", ["10", "25"], "F2 耗时 30 ms", False),
+        ("上座率(%)", ["0.6", "0.711"], "F2 上座率 71.1%", False),
+        ("上座率(%)", ["0.6", "0.700"], "F2 上座率 71.1%", True),
+        ("上座率(%)", ["0.6", "0.700"], "F2 同比 71.1%", False),
+    ],
+)
+def test_measured_statements(label, values, statement, mismatch):
+    from chart_review import check_chart_statements
+
+    issues = []
+    series = dict(label=label, points=list(zip(["F1", "F2"], values)))
+    check_chart_statements([dict(chart=dict(series=[series]))], statement, lambda *args: issues.append(args))
+    assert bool(issues) == mismatch
+    if issues:
+        assert issues[0][0] == "CHART_INDICATOR_MISMATCH"
+
+
+def test_publish_tree_race(tmp_path):
+    folder = tmp_path / "result.comparison"
+    output = tmp_path / "result.pptx"
+    with pytest.raises(FileExistsError):
+        with new_outputs(output, directories=[folder]) as (file, tree):
+            file.write_bytes(b"mine")
+            tree.mkdir()
+            (tree / "preview.png").write_bytes(b"preview")
+            folder.mkdir()
+            (folder / "other").write_bytes(b"other")
+    assert (folder / "other").read_bytes() == b"other"
+    assert not output.exists() and not (folder / "preview.png").exists()
+
+
+def test_interframe_collision_and_strict_clipping(tmp_path):
+    from inspect_pptx import render_pdf_previews
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    kit.add_textbox(slide, 0.8, 1.0, 3.0, 0.8, "First row\nClosing ABC777")
+    kit.add_textbox(slide, 0.8, 1.9, 3.0, 0.8, "Next rectangle")
+    kit.add_textbox(slide, 0.8, 7.45, 3.0, 0.8, "超出页面裁切内容")
+    src = tmp_path / "src.pptx"
+    deck.save(src)
+    for i, last_y in enumerate([120, 147]):
+        pdf = tmp_path / f"test{i}.pdf"
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=720, height=540)
+            for y, value in [(96, "First row"), (last_y, "Closing ABC777"), (174, "Next rectangle")]:
+                page.insert_text((78, y), value, fontsize=18)
+            doc.save(pdf)
+        report = render_pdf_previews(pdf, tmp_path / str(i), source=src, strict=True, make_sheet=False)
+        assert report["design"]["overlap_slides"] == ([1] if i else [])
+        assert any(r["code"] == "MISSING_RENDERED_TEXT" for r in report["issues"])
+
+
+def test_wide_template_reflows_only_automatic_slots(tmp_path):
+    tpl = Presentation()
+    tpl.slide_width = Inches(13.33)
+    tpl.slides.add_slide(tpl.slide_layouts[1])
+    src, template = tmp_path / "case.md", tmp_path / "tpl.pptx"
+    tpl.save(template)
+    src.write_text(
+        "# 试飞\n介绍。\n\n# 航程最长的一次，终点仍在原场地\n结论。\n\n|次序|航程|\n|---|---|\n|A|10|\n",
+        encoding="utf8",
+    )
+    for mode, layout in [("auto", None), ("fixed", "1:4")]:
+        path = tmp_path / f"{mode}.pptx"
+        build_slides.build(drafts(src), path, source=src, template=template, layout=layout)
+        slide = Presentation(path).slides[1]
+        assert (slide.shapes.title.width > Inches(10)) == (layout is None)
+        assert any(s.has_table for s in slide.shapes)
+
+
+def test_dark_table_and_cjk_headings():
+    from diagrams import _heading
+
+    deck = Presentation()
+    page = deck.slides.add_slide(deck.slide_layouts[6])
+    build_slides.evidence(
+        page, {"canvas_color": "121D30", "table": [["项目"], ["甲"], ["乙"], ["丙"]], "emphasize": "丙"}, (1, 1, 7, 4)
+    )
+    table = page.shapes[-1].table
+    colors = [str(row.cells[0].fill.fore_color.rgb) for row in table.rows]
+    assert "FFFFFF" not in colors and len(set(colors)) == 4
+    assert str(table.cell(2, 0).text_frame.paragraphs[0].runs[0].font.color.rgb) == "DFEAF3"
+    for label in ("统一受理与资源排期确认", "登记补充材料的预计返回时间", "多团队复核并组织跨区域评审"):
+        text, size = _heading(label, 1.72, 0.46, 12.5)
+        assert size >= 10 and text.replace("\n", "") == label
+        assert min(map(len, text.splitlines())) >= 2
