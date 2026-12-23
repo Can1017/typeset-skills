@@ -43,6 +43,12 @@ def configure(entries, plan):
             "credit",
             "seconds",
             "highlight",
+            "indicators",
+            "indicator_layout",
+            "primary",
+            "tone",
+            "emphasize",
+            "surface",
             "example",
             "keep_shapes",
             "visual",
@@ -53,6 +59,9 @@ def configure(entries, plan):
         }:
             raise ValueError("Unknown slide option")
         for key, value in options.items():
+            if key in ("primary", "indicators"):
+                item[key] = value
+                continue
             if key in {"highlight", "example", "keep_shapes", "region", "point"}:
                 if key == "keep_shapes" and (
                     not isinstance(value, list)
@@ -99,5 +108,8 @@ def configure(entries, plan):
                 item["script"] = value
             else:
                 item[key] = value
+        from data_layout import validate
+
+        validate(item)
     if seen and len(seen) != len(entries):
         raise ValueError("Specify seconds for every page or none")

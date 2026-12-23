@@ -60,6 +60,7 @@ def elements(tree, transform=(1, 1, 0, 0), group="", placeholders=None):
         ref = (placeholders or {}).get(int(ph.get("idx", "0")), {}) if ph is not None else {}
         item = dict(
             index=idx,
+            shape_id=int(nv.get("id")) if nv is not None and nv.get("id","").isdigit() else None,
             kind=tag,
             name=name,
             group=group,
@@ -199,13 +200,13 @@ def main() -> int:
                 b = el["bbox_in"]
                 bstr = f"x={b['x']} y={b['y']} w={b['w']} h={b['h']}" if b else ""
                 if el.get("runs"):
-                    print(f"  [{el['kind']} #{el['index']}] {bstr}")
+                    print(f"  [{el['kind']} id={el['shape_id']}] {bstr}")
                     for r in el["runs"]:
                         print(
                             f'    "{r["text"]}"  sz={r["size_pt"]} b={r["bold"]} lat={r["latin"]} ea={r["ea"]} clr={r["color"]}'
                         )
                 else:
-                    print(f"  [{el['kind']} #{el['index']}] {el['name']} {bstr}")
+                    print(f"  [{el['kind']} id={el['shape_id']}] {el['name']} {bstr}")
     return 0
 
 

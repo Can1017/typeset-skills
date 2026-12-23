@@ -16,12 +16,11 @@ import argparse
 import copy
 import json
 import posixpath
-import re
 from collections import Counter
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
-from deck import NS, PRES, RID, atomic, guard, index, parse_slide_list, relationships
+from deck import NS, PRES, RID, atomic, guard, index, parse_slide_list
 from lxml import etree as ET
 from office_check import issues as package_issues
 
@@ -237,6 +236,44 @@ def _reorder_and_duplicate(files: dict[str, bytes], order: list[int]) -> None:
             for rel in srels_root.findall(f"{{{REL_NS}}}Relationship"):
                 if rel.get("TargetMode") == "External":
                     continue
+                if rel.get("Type", "").endswith("/chart"):
+                    # A cloned slide owns its chart data. Keep style and color parts shared and read-only.
+                    chart = posixpath.normpath(
+                        posixpath.join(posixpath.dirname(orig_part), rel.get("Target"))
+                    ).lstrip("/")
+                    if chart not in files or posixpath.dirname(chart) != "ppt/charts":
+                        raise ValueError("Unsupported chart location for slide duplication")
+                    copy_chart = _next_numbered(existing_paths, "ppt/charts/chart")
+                    files[copy_chart] = files[chart]
+                    _ensure_override(
+                        ct_root,
+                        copy_chart,
+                        ct_map.get(
+                            chart, "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
+                        ),
+                    )
+                    rel.set("Target", posixpath.relpath(copy_chart, posixpath.dirname(new_slide_part)))
+                    if _rels_path(chart) in files:
+                        cr = ET.fromstring(files[_rels_path(chart)], parser=XML_PARSER)
+                        for link in cr:
+                            if link.get("TargetMode") == "External" or not link.get("Type", "").endswith(
+                                "/package"
+                            ):
+                                continue
+                            book = posixpath.normpath(
+                                posixpath.join("ppt/charts", link.get("Target"))
+                            ).lstrip("/")
+                            if book not in files or not book.startswith("ppt/embeddings/"):
+                                raise ValueError("Unsupported embedded chart workbook")
+                            new_book = _next_numbered(
+                                existing_paths, "ppt/embeddings/ChartData", posixpath.splitext(book)[1]
+                            )
+                            files[new_book] = files[book]
+                            if book in ct_map:
+                                _ensure_override(ct_root, new_book, ct_map[book])
+                            link.set("Target", posixpath.relpath(new_book, "ppt/charts"))
+                        files[_rels_path(copy_chart)] = _to_xml(cr)
+                        existing_paths.add(_rels_path(copy_chart))
                 if rel.get("Type", "").endswith("/notesSlide"):
                     orig_notes = posixpath.normpath(
                         posixpath.join(posixpath.dirname(orig_part), rel.get("Target"))
@@ -252,7 +289,9 @@ def _reorder_and_duplicate(files: dict[str, bytes], order: list[int]) -> None:
                                 "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml",
                             ),
                         )
-                        rel.set("Target", posixpath.relpath(new_notes, posixpath.dirname(new_slide_part)))
+                        rel.set(
+                            "Target", posixpath.relpath(new_notes, posixpath.dirname(new_slide_part))
+                        )
                         orig_nrels = _rels_path(orig_notes)
                         if orig_nrels in files:
                             nrels_root = ET.fromstring(files[orig_nrels], parser=XML_PARSER)
@@ -422,9 +461,9 @@ def _merge_other(files: dict[str, bytes], other_path: Path, merge_seq: int) -> i
     sld_id_lst = pres_root.find(f"{{{P_NS}}}sldIdLst")
     if sld_id_lst is None:
         sld_id_lst = ET.SubElement(pres_root, f"{{{P_NS}}}sldIdLst")
-    next_sld_id = max(
-        [int(el.get("id", "255")) for el in sld_id_lst.findall(f"{{{P_NS}}}sldId")], default=255
-    ) + 1
+    next_sld_id = (
+        max([int(el.get("id", "255")) for el in sld_id_lst.findall(f"{{{P_NS}}}sldId")], default=255) + 1
+    )
 
     master_id_lst = pres_root.find(f"{{{P_NS}}}sldMasterIdLst")
     if master_id_lst is None:
@@ -581,6 +620,15 @@ def manage(
     if clean or order or drop:
         removed_parts = _clean_package(files)
 
+    # Some Office exports declare the main part via an XML default only.
+    # A redundant explicit override also works with readers requiring the canonical main part.
+    ct = ET.fromstring(files["[Content_Types].xml"], parser=XML_PARSER)
+    main_type = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+    if any(e.get("Extension") == "xml" and e.get("ContentType") == main_type for e in ct) and not any(
+        e.get("PartName") == "/" + PRES for e in ct
+    ):
+        _ensure_override(ct, PRES, main_type)
+        files["[Content_Types].xml"] = _to_xml(ct)
     with atomic(output, ".pptx", *sources, fresh=True) as tmp:
         with ZipFile(tmp, "w", compression=ZIP_DEFLATED) as dst:
             for name in sorted(files.keys()):
@@ -605,10 +653,14 @@ def manage(
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", type=Path, help="Base .pptx file")
-    ap.add_argument("--order", default=None, help="Ordered slide list (supports duplicates), e.g. 1,2,2,4,3")
+    ap.add_argument(
+        "--order", default=None, help="Ordered slide list (supports duplicates), e.g. 1,2,2,4,3"
+    )
     ap.add_argument("--drop", default=None, help="Slides to remove, e.g. 5,7-8")
     ap.add_argument("--clean", action="store_true", help="Purge unreferenced media and orphan parts")
-    ap.add_argument("--merge", type=Path, nargs="+", default=None, help="Additional .pptx decks to append")
+    ap.add_argument(
+        "--merge", type=Path, nargs="+", default=None, help="Additional .pptx decks to append"
+    )
     ap.add_argument("-o", "--output", type=Path, required=True, help="New output .pptx path")
     args = ap.parse_args()
     try:

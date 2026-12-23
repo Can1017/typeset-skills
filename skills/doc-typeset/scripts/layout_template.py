@@ -26,6 +26,8 @@ ROLES = {
     "Chinese Keywords": "keywords",
     "English Title": "title_en",
     "English Body": "body_en",
+    "Ref Item": "reference",
+    "Reference Heading": "reference_heading",
 }
 
 
@@ -171,6 +173,7 @@ def _read_word_profile(z, deep, style_map=None):
             "标题": "title",
             "副标题": "subtitle",
             "正文": "body",
+            "参考文献":"reference","bibliography":"reference","参考文献标题":"reference_heading",
             "摘要": "abstract",
             "中文摘要": "abstract",
             "中文关键词": "keywords",
@@ -224,6 +227,7 @@ def _read_word_profile(z, deep, style_map=None):
     samples = {}
     index = 0
     candidates = []
+    in_refs=False
     skipped = 0
     for p in body.findall(W + "p"):
         runs = [r for r in p.findall(W + "r") if r.findtext(W + "t", "").strip()]
@@ -257,6 +261,22 @@ def _read_word_profile(z, deep, style_map=None):
         if auto and any(re.search(r"[一-龥]", t) for t, _ in suitable):
             suitable = [v for v in suitable if re.search(r"[一-龥]", v[0])]
         settings.update(max(suitable, key=lambda x: len(x[0]))[1])
+        if role in ("h1", "h2", "h3"):
+            in_refs = False
+        if re.fullmatch(r"(?:参考文献|References|Bibliography)\s*[：:]?", text, re.I):
+            in_refs = True
+            if auto:
+                role = "reference_heading"
+        elif in_refs and re.match(r"^\[\d+\]", text) and auto:
+            role = "reference"
+        if role == "reference":
+            settings.pop("indent", None)
+            settings.pop("indent_chars", None)
+            if instruction_color(settings) and auto:
+                continue
+            hanging = value(p.find(W + "pPr"), "ind", "hanging")
+            if hanging and int(hanging) > 0:
+                settings["hanging"] = int(hanging) / 20
         centered = settings.get("align") == "center"
         if auto and role in ("body", None, "h1") and not (roles.get(style) == "h1"):
             if (
@@ -541,33 +561,8 @@ def apply_word(doc, profile, page):
             for ind in st.element.xpath("./w:pPr/w:ind"):
                 ind.attrib.pop(qn("w:firstLineChars"), None)
     in_front = True
-    in_references = False
     for p in doc.paragraphs:
         role = ROLES.get(p.style.name)
-        if role in ("h1", "h2", "h3"):
-            in_references = False
-        if (
-            role == "body"
-            and profile.get("word")
-            and re.fullmatch(r"(?:参考文献|References)[：:]?", p.text.strip(), re.I)
-        ):
-            in_references = True
-            p.paragraph_format.keep_with_next = True
-            p.paragraph_format.first_line_indent = Pt(0)
-            p.paragraph_format.space_before = Pt(6)
-            p.alignment = A.LEFT
-            for run in p.runs:
-                run.bold = True
-            continue
-        if in_references and role == "body" and re.match(r"^\[\d+\]", p.text.strip()):
-            p.paragraph_format.first_line_indent = Pt(-16)
-            p.paragraph_format.left_indent = Pt(16)
-            p.paragraph_format.keep_together = True
-            p.alignment = A.LEFT
-            for run in p.runs:
-                if run.font.size is None:
-                    run.font.size = Pt(9)
-            continue
         if role in ("h1", "h2", "h3"):
             in_front = False
         if role == "body":
@@ -689,8 +684,9 @@ def validate(profile):
             "indent",
             "before",
             "after",
-        }:
+        } - ({"hanging"} if role=="reference" else set()):
             raise ValueError(f"未知样式字段 {role}")
+        if "hanging" in style and not number(style["hanging"],1,120):raise ValueError("文献悬挂缩进须为 1 到 120 磅")
         if not number(style.get("pt", 12), 4, 100) or not number(style.get("indent", 0), 0, 300):
             raise ValueError(f"{role} 字号或缩进超出支持范围")
         if not all(number(style.get(k, 0), 0, 300) for k in ("before", "after")):

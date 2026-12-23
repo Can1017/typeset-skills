@@ -21,6 +21,7 @@ description: >-
 |---|---|---|
 | 新写、扩写或润色文稿 | 结论先行、按读者问题组织，严控修改边界 | [writing_and_style_guide.md](references/writing_and_style_guide.md) |
 | 日常文书、作业核对或润色比对 | 用 `review_writing.py --brief / --against` 核查 | [daily_writing.md](references/daily_writing.md) |
+| 文献、脚注与引文 | 按院系要求选本地 CSL。通用顺序编码用 `--citation-style numeric`，著者年份制用 `author-date`。只排现有条目时保留原次序和标识 | [文献排版](references/bibliography.md) |
 | 直接排版（未提模板） | 按文体直接选下表预设，勿索要外部模板 | 见第 2 节 |
 | 审阅或写入 Word 修订痕迹与批注 | 先用 `revise_docx.py --inspect` 读取已有修订与批注锚点；写入时用 `revise_docx.py --author --edits` 另存新稿并回读 | [revisions.md](references/revisions.md) |
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式。自定义 Word 样式可配 `--style-map`，需封面、页眉、编号时加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
@@ -46,6 +47,7 @@ description: >-
 
 论文、试卷用 `plain` 保留提示的原句，不额外添加标签、边框和底色。写论文时把重要限制放在方法或讨论中。讲义用浅底和简洁文字标签。审批简报首句明确申请事项与金额，验收条件分开列出并注明未达标时的动作。运营简报先写变化与基准，再写原因和下一步。
 
+- **参考文献**。核对正文引文、文末编号、卷期页码和链接。用 `check_draft.py` 查找编号或键缺失。手写编号和文献库二选一。长英文条目检查词距和续行位置，表格及插图的双语题注与出处尽量同页。用户要求的格式优先，未给出的作者、年份、访问日期和 DOI 不补写。
 - **字体方案（`--font-pack` / `font_pack`）**：`classic` | `editorial` | `modern` | `book` | `wenkai`；YAML 支持单项覆盖：`body_font`、`heading_font`、`code_font` 同时作用于 Typst PDF 与 Word DOCX，`quote_font`、`math_font` 仅作用于 Typst PDF。
 - **提示块（`--callout-style` / `callout_style`）**：按文体使用 `plain`、`lead` 或 `surface`，还可选 `hanging` | `rule` | `frame` | `leftbar`（Typst 与 Word 均差异化实现）；正文使用 `> [!NOTE|TIP|IMPORTANT|WARNING|CAUTION]`。
 - **常用标记**：公式 `$...$` / `$$...$$`；强制分页独立一行 `<!-- pagebreak -->`；文献键 `[@key]`；YAML 开关写 `true/false`，CLI 开关写 `on/off`；项目目录可放 `.typeset.yaml`（`doc:` 段）持久化默认 `preset` / `font_pack` / `callout_style`；含 ```` ```mermaid ```` 且本机装有 `mmdc` 时 `build_doc.py` 自动转图嵌入。

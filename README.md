@@ -73,6 +73,11 @@ typeset-skills/
 
 ---
 
+## 参考文献、数据表达和原生编辑
+
+- [手写编号、本地 CSL 与中英文参考文献](skills/doc-typeset/references/bibliography.md)
+- [同一份数据的两种视觉偏好](skills/ppt-typeset/README.md#同一份数据两种视觉偏好) · [按对象 ID 改组合、表格和图表](skills/ppt-typeset/references/native_and_data.md)
+
 ## 有现成模板时
 
 - [Word 模板预检、双语摘要与多节布局](skills/doc-typeset/references/template_workflow.md#多节与双语) · [保留原表填写空白格](skills/doc-typeset/references/template_workflow.md#空白格)

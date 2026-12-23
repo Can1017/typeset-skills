@@ -13,6 +13,7 @@ import json
 import posixpath
 import shutil
 from pathlib import Path
+from io import BytesIO
 from zipfile import ZipFile
 
 from deck import (
@@ -78,24 +79,35 @@ def replace(root, old, new):
         new = ""
 
 
-def _fit_pic_xfrm(pic_el, img_path: Path):
+def _fit_pic_xfrm(pic_el, img_path, mode, point):
     """Fit new image inside existing <p:pic> bounding box preserving aspect ratio."""
     xfrm = pic_el.find("p:spPr/a:xfrm", NS)
     if xfrm is None:
-        return
+        raise ValueError("Replace a picture with explicit dimensions")
     off = xfrm.find("a:off", NS)
     ext = xfrm.find("a:ext", NS)
     if off is None or ext is None:
-        return
+        raise ValueError("Picture position or size is missing")
     bx, by = int(off.get("x")), int(off.get("y"))
     bw, bh = int(ext.get("cx")), int(ext.get("cy"))
     if bw <= 0 or bh <= 0:
-        return
+        raise ValueError("Picture size must be positive")
     with Image.open(img_path) as im:
         iw, ih = im.size
     if iw <= 0 or ih <= 0:
         return
     aspect = iw / ih
+    if mode == "cover":
+        from crop import window
+
+        vals = window(aspect, bw / bh, point)
+        fill = pic_el.find("p:blipFill", NS)
+        blip = fill.find("a:blip", NS)
+        crop = ET.Element(
+            "{%s}srcRect" % NS["a"], **{k: str(round(v * 100000)) for k, v in zip("ltrb", vals)}
+        )
+        blip.addnext(crop)
+        return
     if (bw / bh) > aspect:
         nh = bh
         nw = int(round(nh * aspect))
@@ -167,33 +179,52 @@ def replace_images_on_slide(
 
     selected = set()
     for selector, img_raw_path in pic_specs.items():
-        img_path = Path(img_raw_path)
-        if not img_path.exists():
+        spec = img_raw_path if isinstance(img_raw_path, dict) else {"path": img_raw_path}
+        if not isinstance(spec.get("path"), (str, Path)) or set(spec) - {"path", "fit", "point", "alt"}:
+            raise ValueError("Use an image path or path, fit, point and alt")
+        img_path = Path(spec["path"])
+        mode = spec.get("fit", "contain")
+        point = spec.get("point", [0.5, 0.5])
+        if (
+            mode not in ("contain", "cover")
+            or ("point" in spec and mode != "cover")
+            or not isinstance(point, list)
+            or len(point) != 2
+            or any(type(v) not in (float, int) or not 0 <= v <= 1 for v in point)
+        ):
+            raise ValueError("Use contain or cover with a normalized [x,y] point")
+        if "alt" in spec and (not isinstance(spec["alt"], str) or not spec["alt"].strip()):
+            raise ValueError("Invalid alternative text")
+        if not img_path.is_file():
             raise FileNotFoundError(f"Replacement image not found: {img_path}")
         ext = img_path.suffix.lower()
-        if ext in (".svg", ".pdf", ".webp", ".tif", ".tiff"):
-            import tempfile
+        if ext in (".svg", ".pdf"):
             import pymupdf
 
-            cache_dir = Path(tempfile.mkdtemp(prefix="ppt_revise_raster_"))
-            raster_out = cache_dir / f"{img_path.stem}_300dpi.png"
-            if ext in (".svg", ".pdf"):
-                with pymupdf.open(str(img_path)) as rdoc:
-                    if not len(rdoc):
-                        raise ValueError(f"Empty vector asset: {img_path}")
-                    rdoc[0].get_pixmap(dpi=300, alpha=(ext == ".svg")).save(str(raster_out))
-            else:
-                with Image.open(img_path) as rim:
-                    mode = "RGBA" if "A" in rim.getbands() else "RGB"
-                    rim.convert(mode).save(raster_out, format="PNG")
-            img_path = raster_out
+            with pymupdf.open(str(img_path)) as rdoc:
+                if not len(rdoc):
+                    raise ValueError("Empty vector asset")
+                img_bytes = rdoc[0].get_pixmap(dpi=300, alpha=(ext == ".svg")).tobytes("png")
             ext = ".png"
-        if ext not in IMG_MIME:
+        elif ext in (".webp", ".tif", ".tiff"):
+            out = BytesIO()
+            with Image.open(img_path) as im:
+                im.convert("RGBA").save(out, format="PNG")
+            img_bytes = out.getvalue()
+            ext = ".png"
+        elif ext in IMG_MIME:
+            img_bytes = img_path.read_bytes()
+        else:
             raise ValueError(f"Unsupported replacement image format: {img_path}")
-
         target_pic = None
         sel_str = str(selector).strip()
-        if sel_str.isdigit():
+        if sel_str.startswith("#") and sel_str[1:].isdigit():
+            from native_edit import locate
+
+            target_pic = locate(slide_root, int(sel_str[1:]))
+            if target_pic not in pics:
+                raise ValueError("Selected object is not a picture")
+        elif sel_str.isdigit():
             idx = int(sel_str)
             if not 1 <= idx <= len(pics):
                 raise ValueError(
@@ -232,11 +263,11 @@ def replace_images_on_slide(
             or old_target not in z.NameToInfo
         ):
             raise ValueError("Expected an embedded slide image")
-        with Image.open(img_path) as image:
+        with Image.open(BytesIO(img_bytes)) as image:
             if Image.MIME.get(image.format) != IMG_MIME[ext]:
                 raise ValueError("Image type does not match extension")
             image.verify()
-        img_bytes = img_path.read_bytes()
+
         # Several picture shapes may use the same rId, even on a single slide.
         shared_here = (
             sum(
@@ -247,11 +278,17 @@ def replace_images_on_slide(
             )
             > 1
         )
+        if blip.get("{%s}link" % NS["r"]) or any(t.tag.endswith("}svgBlip") for t in blip.iter()):
+            raise ValueError(
+                "Linked or dual SVG/raster images require replacing both source representations"
+            )
         for crop in target_pic.findall("p:blipFill/a:srcRect", NS):
             crop.getparent().remove(crop)
 
         # Fit picture box aspect ratio cleanly inside original bounding box
-        _fit_pic_xfrm(target_pic, img_path)
+        if "alt" in spec:
+            target_pic.find("p:nvPicPr/p:cNvPr", NS).set("descr", spec["alt"])
+        _fit_pic_xfrm(target_pic, BytesIO(img_bytes), mode, point)
 
         # Safe in-place replacement: overwrite media bytes only if unshared AND same extension;
         # otherwise allocate a fresh media part so no other slide/master is ever affected.
@@ -360,6 +397,7 @@ def revise(
     plan=None,
     images=None,
     notes=None,
+    objects=None,
 ):
     guard(output, ".pptx", source, plan, fresh=True)
     if source.suffix.lower() != ".pptx":
@@ -368,8 +406,10 @@ def revise(
     report = output.with_suffix(".changes.json")
     for path in (backup, report):
         guard(path, path.suffix, source, plan, fresh=True)
-    if not edits and not images and not notes:
-        raise ValueError("Provide at least one of edits, images, or notes")
+    if objects is not None and not isinstance(objects, dict):
+        raise ValueError("Expected a slide-to-object mapping")
+    if not edits and not images and not notes and not objects:
+        raise ValueError("Provide at least one of edits, objects, images, or notes")
     if edits is not None and not isinstance(edits, dict):
         raise ValueError("edits must be a slide-to-replacement mapping")
     if images is not None and not isinstance(images, dict):
@@ -417,6 +457,20 @@ def revise(
                 changed_visual.add(n)
                 changed_any.add(n)
 
+        if objects:
+            import native_edit
+
+            inbound = native_edit.counts(z)
+            for number, operations in objects.items():
+                n = int(number)
+                if n in changed_any:
+                    raise ValueError("Do not combine slide-wide text and object edits on the same slide")
+                part, root = _get_slide(n)
+                if not native_edit.apply(z, part, root, operations, updates, inbound, replace):
+                    # Only chart parts changed. Preserve slide XML byte-for-byte.
+                    slide_roots.pop(n)
+                changed_visual.add(n)
+                changed_any.add(n)
         if images:
             seen_img: set[int] = set()
             for number, pic_specs in images.items():
@@ -486,14 +540,37 @@ def revise(
                     raise ValueError("Preserved package parts changed")
             if identity() != version:
                 raise ValueError("Source changed during editing. Re-open the current version.")
+            if objects:
+                from chart_review import check_tables
+                from inspect_style import inspect_slides
+
+                def inconsistencies(path):
+                    findings = set()
+                    for snum, shapes in (
+                        inspect_slides(path, ",".join(map(str, changed))).get("slides", {}).items()
+                    ):
+
+                        def flag(code, message, severity="warning"):
+                            if code in ("CHART_TABLE_MISMATCH", "CHART_WORKBOOK"):
+                                findings.add((snum, code, message))
+
+                        check_tables(shapes, flag)
+                    return findings
+
+                if new_issues := inconsistencies(temp) - inconsistencies(source):
+                    raise ValueError(
+                        f"Review table and chart data on edited slide: {sorted(new_issues)[0]}"
+                    )
             summary = dict(
                 changed=changed,
                 visual_changed=sorted(changed_visual),
                 preserved=[p["slide"] for p in pages if p["slide"] not in changed],
                 backup=str(backup),
                 edits=edits or {},
+                objects=objects or {},
                 images=images or {},
                 notes_slides=sorted(int(k) for k in (notes or {}).keys()),
+                changed_parts=sorted(set(updates) | set(additions) | removed),
                 visual=False,
             )
             if visual:
@@ -524,6 +601,7 @@ def main():
     ap.add_argument(
         "--images", type=Path, default=None, help='Image JSON, e.g. {"5":{"1":"/abs/fig.png"}}'
     )
+    ap.add_argument("--objects", type=Path, help="Object IDs with scoped text, cell and series edits")
     ap.add_argument("--notes", type=Path, default=None, help='Notes JSON, e.g. {"1":"新讲稿..."}')
     ap.add_argument("--keep", default="", help="Additional explicit locks, e.g. 1,3-4")
     ap.add_argument("--engine", choices=["auto", "powerpoint", "libreoffice"], default="auto")
@@ -542,7 +620,10 @@ def main():
                 args.keep,
                 args.engine,
                 visual=not args.no_render,
-                plan=args.edits or args.images or args.notes,
+                plan=args.edits or args.images or args.notes or args.objects,
+                objects=json.loads(args.objects.read_text(encoding="utf-8-sig"))
+                if args.objects
+                else None,
                 images=images,
                 notes=notes,
             )

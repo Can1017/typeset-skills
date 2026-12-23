@@ -57,6 +57,20 @@ uv run scripts/build_slides.py lesson.md --template school.pptx --example 5 --sc
 
 [图组、可编辑数字和示例页的参数](references/workflows.md#图片和示例页)
 
+## 同一份数据，两种视觉偏好
+
+使用[自习室教学示例](examples/metrics.md)和[逐页计划](examples/indicators.json)。可把 `ppt.tone` 写入项目的 `.typeset.yaml`，也可直接用命令指定。
+
+```bash
+uv run scripts/build_slides.py examples/metrics.md --plan examples/indicators.json --compare-tones -o out/tones
+```
+
+| 朴素版 · 指标横排 | 鲜明版 · 侧栏和单列高亮 |
+|---|---|
+| ![朴素版](docs/metrics-plain.jpg) | ![鲜明版](docs/metrics-vivid.jpg) |
+
+两图来自同一份模拟数据，由 PowerPoint 导出。两种风格都保留可编辑图表。可为个别页指定色底，默认让数字直接落在页面上。[视觉偏好、数据层级和原生对象编辑](references/native_and_data.md)
+
 ## 局部改稿并比较
 
 例如保留第 1、3 页，只修改第 2 页标题。先生成上面的三页示例，再运行以下命令。

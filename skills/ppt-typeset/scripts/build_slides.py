@@ -17,6 +17,7 @@ from zipfile import ZipFile
 
 import ppt_kit as kit
 import image_pages
+import data_layout
 import slide_layouts as layouts_api
 from deck import guard, index, save_deck, write_json
 from pptx import Presentation
@@ -192,7 +193,31 @@ def evidence(slide, item, rect, palette=None):
         rows = item["table"]
         if not rows or any(len(r) != len(rows[0]) for r in rows):
             raise ValueError("Review uneven source table")
-        kit.add_three_line_table(slide, x, y, w, min(h, len(rows) * 0.72), rows, font_size=14)
+        if h < 0.36 * len(rows):
+            raise ValueError("Insufficient table height. Use fewer rows or a separate page")
+        selected = [i for i, row in enumerate(rows) if i and row[0] == item.get("emphasize")]
+        table_accent = data_layout.color(item, kit.PALETTE_DEFAULT["primary"])
+        subtle = kit.RGBColor(*(round(244 + 0.04 * c) for c in table_accent))
+        tab = kit.add_three_line_table(
+            slide,
+            x,
+            y,
+            w,
+            min(h, len(rows) * 0.72),
+            rows,
+            font_size=14,
+            highlight_rows=selected,
+            accent=table_accent,
+            accent_soft=subtle,
+        )
+        if item.get("tone") == "vivid":
+            accent = table_accent
+            for cell in tab.rows[0].cells:
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = accent
+                for para in cell.text_frame.paragraphs:
+                    for run in para.runs:
+                        run.font.color.rgb = data_layout.contrast(accent)
     elif "chart" in item:
         chart = kit.add_chart(slide, x, y, w, h, **item["chart"])
         if "accent" in item and item["chart"]["kind"] in ("column", "bar") and len(chart.series) == 1:
@@ -217,12 +242,21 @@ def evidence(slide, item, rect, palette=None):
                 labels.font.size = Pt(12)
                 labels.font.bold = True
                 chart.category_axis.tick_labels.font.size = Pt(12)
+        if item.get("emphasize"):
+            data_layout.highlight_chart(
+                chart, item, data_layout.color(item, kit.PALETTE_DEFAULT["primary"])
+            )
 
 
 def speech(item, seconds):
     source = " · ".join(dict.fromkeys(filter(None, [item["source"], item.get("credit"), *item["refs"]])))
     if item.get("highlight"):
         source += "\n重点　" + "　".join(item["highlight"])
+    if item.get("indicators"):
+        source += "\n" + "\n".join(
+            "　".join(row[k] for k in ("label", "value", "detail") if k in row)
+            for row in item["indicators"]
+        )
     if item.get("script"):
         return f"建议 {seconds} 秒\n{item['script']}\n\n来源　{source}"
     title = item["title"]
@@ -275,7 +309,10 @@ def build(
     slots=None,
     template_text=None,
     example=None,
+    tone="auto",
 ):
+    if tone not in data_layout.TONES:
+        raise ValueError("Invalid tone")
     if not entries:
         raise ValueError("Provide at least one slide")
     if (layout or layouts or slots or template_text is not None) and not template:
@@ -310,6 +347,7 @@ def build(
     style = style or layouts_api.select_style(entries, source)
     if template is None and style is not None and style not in STYLES:
         raise ValueError(f"Unknown design style {style!r}")
+    tone_palette = bool(palette)
     if not template:
         palette = (
             palette
@@ -341,6 +379,34 @@ def build(
         durations = times(entries, 45 * len(entries) if seconds is None else seconds)
     for n, (item, duration) in enumerate(zip(entries, durations), 1):
         item = dict(item)
+        item.setdefault("tone", tone)
+        if (
+            item.get("metrics")
+            and item["tone"] != "auto"
+            and "indicators" not in item
+            and not slots.get(str(n), slots.get("default"))
+        ):
+            pairs = item["metrics"]
+            if (
+                not isinstance(pairs, list)
+                or not 1 <= len(pairs) <= 2
+                or any(not isinstance(pair, list) or len(pair) != 2 for pair in pairs)
+            ):
+                raise ValueError("Use one or two focus pairs")
+            item["indicators"] = [{"value": v, "label": label} for v, label in item.pop("metrics")]
+            if item.get("role") == "focus":
+                item.pop("role")
+        data_layout.validate(item)
+        if (
+            item["tone"] != "auto"
+            and palette
+            and "accent" not in item
+            and (template or tone_palette)
+            and not slots.get(str(n), slots.get("default"))
+        ):
+            item["accent"] = str(kit.get_palette(palette)["primary"])
+        if template:
+            item["external_template"] = True
         selected = item.get("example", example)
         if selected is not None:
             if (
@@ -369,8 +435,11 @@ def build(
                 )
             ):
                 raise ValueError("Use one or two [value, label] pairs on a text-only slide")
+        bindings_requested = bool(slots.get(str(n), slots.get("default", {})))
         visual = bool(
             selected
+            or "indicators" in item
+            or (item["tone"] != "auto" and not bindings_requested and not item.get("metrics"))
             or "gallery" in item
             or any(k in item for k in ("highlight", "region", "ink", "accent", "visual"))
         )
@@ -492,6 +561,14 @@ def main():
         "--plan", type=Path, help="JSON page directions, notes, timing and explicit chart conversion"
     )
     ap.add_argument("--focus", type=Path, help="JSON with up to two [value, label] pairs per slide")
+    ap.add_argument(
+        "--tone", choices=data_layout.TONES, help="Visual emphasis, independent of subject style"
+    )
+    ap.add_argument(
+        "--compare-tones",
+        action="store_true",
+        help="Render plain and vivid variants using identical content and template",
+    )
     ap.add_argument("--style", choices=STYLES, default=None)
     ap.add_argument(
         "--palette",
@@ -516,6 +593,10 @@ def main():
         ap.error("Choose one of --style, --template and --compare")
     if (args.layouts or args.layout or args.slots or args.template_text) and not args.template:
         ap.error("Layout arguments require --template")
+    if args.compare_tones and (
+        args.compare or args.image_variants or args.sample or args.slots or args.tone
+    ):
+        ap.error("Use --compare-tones without other comparisons, manual slots or --tone")
     if args.image_variants and (args.compare or args.sample or args.slots):
         ap.error("Image variants are a separate comparison without manual slots")
     if args.example is not None and not args.template:
@@ -566,7 +647,14 @@ def main():
         for i, e in enumerate(entries, 1):
             e["original_page"] = i
         if args.scenario == "briefing":
-            pos = next((i for i, e in enumerate(entries) if "highlight" in e or "metrics" in e), None)
+            pos = next(
+                (
+                    i
+                    for i, e in enumerate(entries)
+                    if "highlight" in e or "metrics" in e or "indicators" in e
+                ),
+                None,
+            )
             if pos is None:
                 ap.error("Briefing requires an explicit highlight or focus")
             start = int(entries[0].get("role") == "cover")
@@ -594,6 +682,9 @@ def main():
         if args.plan:
             args.seconds = None
     cfg = {} if args.no_config else kit.load_typeset_config(args.source.parent, section="ppt")
+    tone = args.tone or cfg.get("tone", "auto")
+    if tone not in data_layout.TONES:
+        ap.error("Unknown tone in configuration")
     eff_palette = args.palette or cfg.get("palette")
     if eff_palette and eff_palette not in kit.PALETTES:
         ap.error(f"Unknown palette in config: {eff_palette}")
@@ -602,18 +693,22 @@ def main():
         or (cfg.get("style") if cfg.get("style") in STYLES else None)
         or layouts_api.select_style(entries, args.source)
     )
-    if args.image_variants:
+    if args.image_variants or args.compare_tones:
         from inspect_pptx import inspect
 
-        if not any(image_pages.images(e) for e in entries):
+        if args.image_variants and not any(image_pages.images(e) for e in entries):
             ap.error("No image pages to compare")
         args.output.mkdir(parents=True)
         variants = (
             ("left", "right", "top") if any("figure" in e for e in entries) else ("compare", "top")
         )
+        if args.compare_tones:
+            variants = ("plain", "vivid")
         for variant in variants:
             version = [dict(e) for e in entries]
             for e in version:
+                if args.compare_tones:
+                    continue
                 if "gallery" in e:
                     e["visual"] = "top" if variant == "top" else "compare"
                 if "figure" in e:
@@ -623,6 +718,7 @@ def main():
                 version,
                 out,
                 source=args.source,
+                tone=variant if args.compare_tones else tone,
                 template=args.template,
                 layout=args.layout,
                 example=args.example,
@@ -645,7 +741,13 @@ def main():
         for style in STYLES:
             out = args.output / (style + ".pptx")
             build(
-                entries, out, source=args.source, style=style, palette=eff_palette, seconds=args.seconds
+                entries,
+                out,
+                source=args.source,
+                tone=tone,
+                style=style,
+                palette=eff_palette,
+                seconds=args.seconds,
             )
             report = inspect(out, args.output / style, args.engine)
             if report["issues"]:
@@ -659,6 +761,7 @@ def main():
             template=args.template,
             layout=args.layout,
             example=args.example,
+            tone=tone,
             template_text=json.loads(args.template_text.read_text(encoding="utf-8-sig"))
             if args.template_text
             else None,

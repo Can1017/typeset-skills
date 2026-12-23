@@ -103,8 +103,12 @@ def inspect(path, library_keys=None):
                 flag(line, "heading-jump", f"标题从 {level} 级跳到 {depth} 级")
             headings += 1
             level = depth
-            if depth == 1 or heading[2].strip().lower() in ("参考文献", "references"):
-                in_refs = heading[2].strip().lower() in ("参考文献", "references")
+            in_refs=False
+        label=(heading[2] if heading else text).strip().rstrip("：:").strip()
+        if label.lower() in ("参考文献","references","bibliography") or re.fullmatch(r"参\s*考\s*文\s*献",label):
+            in_refs=True
+        elif label.lower() in ("附录","appendix"):
+            in_refs=False
         for image in IMAGE.finditer(text):
             images += 1
             file = image[2] or image[3]
@@ -124,7 +128,7 @@ def inspect(path, library_keys=None):
             text = text[definition.end() :]
         calls.extend((line, key) for key in re.findall(r"\[\^([^\]]+)\]", text))
         if in_refs and not definition:
-            item = re.match(r"^\s*\[(\d+)\]\s+", text)
+            item = re.match(r"^\s*\[(\d+)\](?=\s|[A-Za-z\u3400-\u9fff])", text)
             if item:
                 no = int(item[1])
                 if no in refs:

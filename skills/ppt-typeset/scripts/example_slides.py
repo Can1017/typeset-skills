@@ -19,11 +19,26 @@ def candidates(z, pages, wh):
         rels = relationships(z, part)
         rows = result[p["slide"]] = []
         for shape in ET.fromstring(z.read(part)).findall("p:cSld/p:spTree/*", NS):
-            if shape.tag.split("}")[-1] not in {"pic", "sp"}:
+            if shape.tag.split("}")[-1] not in {"pic", "sp", "grpSp"}:
                 continue
             nv = shape.find("./*/p:cNvPr", NS)
             bounds = box(shape)
             if not bounds or nv is None or nv.get("hidden") in ("true", "1"):
+                continue
+            if shape.tag.endswith("}grpSp") and (
+                any(
+                    shape.find(".//" + k, NS) is not None
+                    for k in (
+                        "p:graphicFrame",
+                        "p:cxnSp",
+                        "p:contentPart",
+                        "p:oleObj",
+                        "a:videoFile",
+                        "a:audioFile",
+                    )
+                )
+                or any(n.get("hidden") in ("1", "true") for n in shape.findall(".//p:cNvPr", NS))
+            ):
                 continue
             if any((t.text or "").strip() for t in shape.findall(".//a:t", NS)):
                 continue
@@ -69,7 +84,8 @@ def candidates(z, pages, wh):
                     name=nv.get("name", ""),
                     bbox_in=bounds,
                     signature=sig,
-                    edge=edge and w * h < wh[0] * wh[1] * 0.15,
+                    grouped=shape.tag.endswith("}grpSp"),
+                    edge=not shape.tag.endswith("}grpSp") and edge and w * h < wh[0] * wh[1] * 0.15,
                 )
             )
     for rows in result.values():
@@ -104,15 +120,16 @@ def decorate(z, slide, page, inventory, keep):
         nv = obj.xpath("./*/p:cNvPr")
         if not nv or int(nv[0].get("id")) not in keep:
             continue
-        if obj.tag.split("}")[-1] not in {"pic", "sp"}:
+        if obj.tag.split("}")[-1] not in {"pic", "sp", "grpSp"}:
             continue
         # Never transplant navigation targets, comments, tags, alt text or old identities.
         for ext in obj.xpath(".//a:extLst|.//p:extLst|.//p:custDataLst"):
             ext.getparent().remove(ext)
-        old_id = nv[0].get("id")
-        nv[0].attrib.clear()
-        nv[0].set("id", str(shapes._next_shape_id))
-        nv[0].set("name", f"Template art {old_id}")
+        for ident, child in enumerate(obj.xpath(".//p:cNvPr"), shapes._next_shape_id):
+            old_id = child.get("id")
+            child.attrib.clear()
+            child.set("id", str(ident))
+            child.set("name", f"Template art {old_id}")
         for node in obj.iter():
             rid = node.get(R + "embed")
             if rid:

@@ -9,6 +9,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR, MSO_AUTO_SIZE
 from pptx.dml.color import RGBColor
 import ppt_kit as kit
+import data_layout
 
 
 def units(text):
@@ -33,14 +34,9 @@ def fit(pic, blob, frame, mode, point):
         ratio = im.width / im.height
     pic.crop_top = pic.crop_left = pic.crop_bottom = pic.crop_right = 0
     if mode == "cover":
-        dx = max(0, 1 - w / h / ratio)
-        dy = max(0, 1 - ratio * h / w)
-        left = max(0, min(dx, point[0] - (1 - dx) / 2))
-        top = max(0, min(dy, point[1] - (1 - dy) / 2))
-        pic.crop_left = left
-        pic.crop_right = dx - left
-        pic.crop_top = top
-        pic.crop_bottom = dy - top
+        from crop import window
+
+        pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = window(ratio, w / h, point)
     else:
         width = min(w, h * ratio)
         height = width / ratio
@@ -82,11 +78,32 @@ def compose(prs, s, item, role, accent, wrap_prose):
         if title is None or obj.shape_id != title.shape_id:
             obj._element.getparent().remove(obj._element)
     ink = RGBColor.from_string(item.get("ink", "192E42"))
-    accent = RGBColor.from_string(item["accent"]) if "accent" in item else accent
+    accent = data_layout.color(item, accent)
+    vivid = item.get("tone") == "vivid"
+    band = item.get("surface") == "band"
+    if (
+        vivid
+        and not item.get("external_template")
+        and role in ("cover", "closing")
+        and not item.get("ink")
+    ):
+        background = s.background.fill
+        background.solid()
+        background.fore_color.rgb = accent
+        ink = data_layout.contrast(accent)
+        if not band:
+            accent = ink
     scale = min(1, W / 12, H / 7.5)
     top = max(0.48, (title.top or 0) / 914400 if title is not None else 0)
     if top > H * 0.23 or item.get("kept_art"):
         top = 0.48
+    if (
+        not item.get("external_template")
+        and role in ("cover", "closing")
+        and not item.get("indicators")
+        and not item.get("highlight")
+    ):
+        top = H * 0.30 if role == "cover" else H * 0.235
     x, y, w, h = item.get("region", (0.055 * W, top, 0.89 * W, H - top - 0.46))
     if x < 0 or y < 0 or w < 3 or h < 2.5 or x + w > W + 0.001 or y + h > H + 0.001:
         raise ValueError("Content region must be on-slide, in inches, and large enough for the content")
@@ -120,6 +137,8 @@ def compose(prs, s, item, role, accent, wrap_prose):
         )
         box.text_frame.auto_size = MSO_AUTO_SIZE.NONE
         box.name = name or "Explanation"
+        if name == "Metric" and vivid:
+            data_layout.type_value(box)
 
     head_h = 0.78 * scale
     head_w = w
@@ -130,6 +149,9 @@ def compose(prs, s, item, role, accent, wrap_prose):
     size = min((39 if role == "cover" else 30) * scale, head_w * 68 / max(units(item["title"]), 1))
     if size < 16:
         raise ValueError("Shorten the title or select a wider title area")
+    if vivid and role == "cover":
+        size = min(46 * scale, head_w * 67 / max(units(item["title"]), 1))
+        head_h = max(head_h, size * 1.31 / 72)
     if title is None:
         label((hx, y, head_w, head_h), item["title"], size, ink, True, name="Heading")
     else:
@@ -151,10 +173,34 @@ def compose(prs, s, item, role, accent, wrap_prose):
         bottom -= 0.44
     y += head_h + 0.19
     h = bottom - y
+    if "indicators" in item:
+        layout = item.get("indicator_layout", "auto")
+        automatic = (
+            vivid
+            and "chart" in item
+            and w >= 10
+            and h >= 1.48 * len(item["indicators"])
+            and len(item["indicators"]) <= 3
+            and item.get("visual", "auto") in ("auto", "top")
+        )
+        if layout == "rail" or (layout == "auto" and automatic):
+            used = data_layout.metric_rail(s, item, (x, y, w, h), ink, accent, units)
+            x += used
+            w -= used
+            item["indicator_layout"] = "rail"
+        else:
+            used = data_layout.metric_row(s, item, (x, y, w, h), ink, accent, units)
+            y += used
+            h -= used
+            item["indicator_layout"] = "row"
     pictures = images(item)
     visual = item.get("visual", "auto")
     if visual == "auto":
-        visual = "compare" if len(pictures) > 1 else "left"
+        visual = (
+            "compare"
+            if len(pictures) > 1
+            else ("top" if "indicators" in item and not pictures else "left")
+        )
     if len(pictures) < 2 and visual == "compare":
         raise ValueError("Compare requires two or three pictures")
     if len(pictures) > 1 and visual in ("left", "right"):
@@ -175,6 +221,8 @@ def compose(prs, s, item, role, accent, wrap_prose):
     has_media = bool(pictures or any(k in item for k in ("chart", "table", "code")))
     if not has_media:
         tx, ty, tw, th = x, y, w, h
+        if role == "cover" and not item.get("external_template") and not highlight:
+            th = min(h, max(1.1, height(tw) + 0.7))
     elif visual in ("compare", "top"):
         th = height(w) + (0.65 if highlight else 0)
         if th > h * 0.5:
@@ -186,7 +234,7 @@ def compose(prs, s, item, role, accent, wrap_prose):
         h -= th + 0.12
     elif lines or highlight:
         gap = w * 0.045
-        tw = w * (0.35 if highlight else 0.4)
+        tw = w * (0.325 if vivid and highlight else 0.35 if highlight else 0.4)
         tx = x if visual == "right" else x + w - tw
         ty, th = y, h
         w -= tw + gap
@@ -197,16 +245,44 @@ def compose(prs, s, item, role, accent, wrap_prose):
     if highlight:
         val, desc = highlight
         if visual in ("compare", "top"):
-            label((tx, ty, tw, 0.61), val + "    " + desc, 21, accent, True, name="Metric")
+            if band:
+                data_layout.panel(s, tx, ty, tw, 0.61, accent)
+            label(
+                (tx + 0.08, ty, tw - 0.16, 0.61),
+                val + "    " + desc,
+                21,
+                data_layout.contrast(accent) if band else accent,
+                True,
+                name="Metric",
+            )
             ty += 0.65
             th -= 0.65
         else:
-            if th < 1.7:
+            block = 2.08 if vivid and th >= 3.45 else 1.72
+            if th < block:
                 raise ValueError("Increase metric height")
-            label((tx, ty + 0.12, tw, 0.91), val, 40 * scale, accent, True, name="Metric")
-            label((tx, ty + 1.09, tw, 0.46), desc, font, ink, True, name="Caption")
-            th -= 1.78
-            ty += 1.78
+            if band:
+                data_layout.panel(s, tx, ty, tw, block, accent)
+            pad = 0.12 if band else 0
+            high = data_layout.contrast(accent) if band else accent
+            label(
+                (tx + pad, ty + 0.06, tw - 2 * pad, block - 0.68),
+                val,
+                (65 if vivid else 37) * scale,
+                high,
+                True,
+                name="Metric",
+            )
+            label(
+                (tx + pad, ty + block - 0.62, tw - 2 * pad, 0.48),
+                desc,
+                font,
+                high if band else ink,
+                True,
+                name="Caption",
+            )
+            th -= block + 0.1
+            ty += block + 0.1
     if lines:
         if highlight and has_media and visual in ("left", "right"):
             # Keep the figure and its explanation together even on a tall page.

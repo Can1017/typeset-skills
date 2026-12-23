@@ -100,6 +100,14 @@ uv run scripts/fill_docx.py form.docx --scan-cells
 
 [复用版式、映射分节或填写空白格](references/template_workflow.md#多节与双语)
 
+## 让参考文献有统一的编号列
+
+```bash
+uv run scripts/build_doc.py examples/reading_note.md --bibliography examples/sample.bib --citation-style numeric -o out/reading
+```
+
+[学术写作与参考文献实例](references/bibliography.md)介绍手写编号、著者年份制、期刊 CSL 和模板样式。文献库负责提供已核准的数据，模板负责字号、缩进和分页。
+
 ## 排字选型速览
 
 ### 5 套内置字体方案（`--font-pack` / `font_pack`）

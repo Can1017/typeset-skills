@@ -68,8 +68,11 @@ def headings(doc, numbering, patterns=()):
         if not lvl:
             continue
         text = "".join(n.text or "" for n in p._p.xpath(".//w:t | .//m:t")).strip()
-        if lvl == 1 and text in ("参考文献", "附录"):
+        if lvl == 1 and text in ("附录", "Appendix"):
             list_id = None
+        if text.rstrip("：:").lower() in ("参考文献", "references", "bibliography", "附录", "appendix"):
+            yield p, lvl, text
+            continue
         if list_id is not None:
             seq = p._p.get_or_add_pPr().get_or_add_numPr()
             seq.get_or_add_ilvl().val = lvl - 1

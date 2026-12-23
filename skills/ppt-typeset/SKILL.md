@@ -26,12 +26,15 @@ description: >-
 |---|---|
 | 新做汇报 | 根据听众、目标、用时确定每页要讲的结论和证据。要求充分就直接做，关键条件缺失才追问。无模板时按内容选学术、商务、技术风格。项目设置和显式选择优先 |
 | 用报告、论文、讲义生成 | 用 `build_slides.py` 生成抽取式初稿。读原文和讲稿文件，核对原句上下文、条件、单位、图表及引用。按听众重写讲稿和提问 |
+| 指定个人风格 | 按意图用 `--tone plain` 或 `--tone vivid`，拿不准可用 `--compare-tones`。同题比较保留数据和讲稿。风格没有优劣排名 |
+| 多指标与图表 | 计划里写 `indicators` 和 `primary`。针对一个指定类目用 `emphasize`。按需要用 `indicator_layout` 选择横排或侧栏。数值、单位、分母和时间由模型核实 |
 | 比较风格 | `--compare` 输出学术、商务、技术三种预览（支持 `--palette crimson\|swiss_slate\|deep_navy\|forest_jade\|warm_paper\|charcoal_amber` 及 `.typeset.yaml` 预设）。可加 `--sample` 先看高密度页与数据页，再决定全稿样式 |
 | 矢量流程图转原生形状 | 用 `svg2pptx.py diagram.svg -o out/flow.pptx`（或 `svg2pptx.add_svg_diagram()`）把规范 SVG 架构/流程图直接编译为可点击修改的原生 DrawingML 形状 |
 | 严格套模板 | 用 `extract_template.py` 读母版、固定文字、主题、版式与占位符。按需用 `--slots` 绑定占位符，`--template-text` 明确替换母版旧文。用 `--template`，默认按内容挑选，`--layout 母版号:版式号` 指定默认版式，`--layouts` 按页覆盖。保留标识与指定页脚，复核模板中旧信息 |
 | 校标直接放在范例页 | 看 `example_art`，用 `--example N` 延用相应版式与重复边缘装饰。封面和独有图案用 `--plan` 明确选择 ID 和内容区域。逐页核对标题可见性与旧信息 |
 | 双图或三图判读 | 同一节图片默认一起排。检查图注、可比范围和 `unresolved_images`。需要试排时用 `--image-variants`，强调关键值用 `highlight`，只用已核实的数据 |
 | 只参考配色或图片 | `inspect_style.py` 和 `extract_template.py --sheet` 提取参考。按需调用图像处理函数，避免把原稿内容和旧备注带进新稿 |
+| 组内重名文字、单元格、原生图表 | 先读 `inspect_style.py --json` 中的 `shape_id`，通过 `revise.py --objects` 定点修改。写入前核对旧值，写入后比对同页表格、讲稿及图表说明。详见[原位编辑](references/native_and_data.md) |
 | 修改已手改的页面 | 始终以**磁盘上当前最新 `.pptx`** 为输入，绝不读取历史旧备份覆盖现行文件。优先用 `revise.py`（支持 `--edits` 改文字、`--images` 原位换图并自动光栅化 SVG/PDF、`--notes` 改备注）自动备份并保留所有字体、坐标与未改页字节；**严禁对用户已微调的页面调用 `clear_slide_shapes()` 清空重建**。确需整页重排前先读[排错手册](references/pptx_cn_pitfalls.md) |
 | 调序、删页、清理与合稿 | 用 `manage_slides.py`（`--order 1,3,3,2` / `--drop 5` / `--clean` 清理未用媒体与孤立部件 / `--merge part2.pptx` 合并两份演示文稿并完整保留各自母版、主题、媒体与备注） |
 | 只做审查 | 只运行静态检查和导图，不改用户文稿。给出页码、问题、证据和建议 |
@@ -41,6 +44,7 @@ description: >-
 - 现场稿先写每页需要读者记住的判断和证据。正文避免和讲稿逐字重复。把补充推导移至备注，保留会改变结论的限定条件。
 - 开场聚焦一至两个已核实的指标，交给 `--focus`。数字、量纲和对应标签由模型核对。用户要求按表制图时用 `--plan` 明确指定页码、图表类型、讲稿和时长。
 - 新稿使用母版下的封面、正文、图文、数据对照、步骤、关键指标和结论布局。默认不加通栏色条。图片可用来解释内容，优先完整显示原图。不要为了变换版式而裁掉证据。
+- 鲜明版优先用重点数字、数字与单位的字号差、照片比例及单个数据点的对比。默认无指标色底。只有特定页面明确需要才加 `surface: band`。检查连续页面是否让同样的装饰压过了内容。朴素版同样要有清楚的层次。
 - 模板稿尊重模板原来的装饰、色板和声明。先查 `fixed_text`，按需替换旧项目名。检查真实投影下的字重、对比、留白和页间节奏。`render.json` 的 `design` 提供检查线索。
 
 短汇报可用 `--scenario briefing` 前移明确标出的重点页，保留显式封面。课堂用 `--scenario lesson` 维持问题、观察、答案的先后。页面计划按重排前编号。检查结果中的 `original_page` 和讲稿衔接。

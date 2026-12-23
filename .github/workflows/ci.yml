@@ -38,6 +38,7 @@ jobs:
           .venv/bin/python tests/test_integrity.py
           .venv/bin/python tests/test_genres.py
           .venv/bin/python tests/test_real_templates.py
+          .venv/bin/python tests/test_references.py
 
   test-ppt-typeset:
     runs-on: ubuntu-latest

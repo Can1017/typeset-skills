@@ -1101,6 +1101,7 @@ def build_pdf(
             "--lua-filter", str(Path(__file__).with_name("paragraphs.lua")),
             *(["--lua-filter", str(Path(__file__).with_name("crossrefs.lua"))] if crossrefs else []),
             *citation_args,
+            "--lua-filter", str(Path(__file__).with_name("references.lua")),
             "--wrap=none",
             "-o",
             str(body_typ),
@@ -1152,12 +1153,6 @@ def build_pdf(
                 kw_block = "\n\n".join(parts[1:])
 
     # Optional academic References & Appendix styling (only activates when present!)
-    ref_break = "#pagebreak()\n" if eff_mode=="academic" and not citation_args else ""
-    main_typ = re.sub(
-        r"\n=\s+参考文献\b",
-        '\n' + ref_break + '#set heading(numbering: none)\n= 参考文献\n#set par(first-line-indent: 0pt, hanging-indent: 2.2em, leading: 1.0em, spacing: 1.15em)\n#set text(size: 10.5pt)\n',
-        main_typ,
-    )
     main_typ = re.sub(
         r"\n=\s+附录\b",
         f'\n#pagebreak()\n#set heading(numbering: none)\n#set par(first-line-indent: (amount: {first_indent}, all: true), hanging-indent: 0pt, leading: 1.30em, spacing: {par_spacing})\n#set text(size: 12pt)\n= 附录',
@@ -1399,6 +1394,9 @@ def build_pdf(
 {main_typ}
 """
 
+    ref_fmt=profile.get("reference",{})
+    ref_size=ref_fmt.get("pt",10.5)
+    ref_width=max(ref_fmt.get("hanging",2.45*ref_size),2.2*ref_size)
     source_style=profile.get("source_note",{})
     source_align=source_style.get("align","left")
     if source_align=="both":source_align="left"
@@ -1421,6 +1419,16 @@ def build_pdf(
   first-line-indent: (amount: {first_indent}, all: true),
 )
 
+#let tsEntry(label: none, body) = block(width: 100%, above: {ref_fmt.get("before",2)}pt, below: {ref_fmt.get("after",5)}pt, inset: (bottom: 2pt))[
+  #set text({text_format("reference",body_fonts,"10.5pt","regular","black")})
+  #set par(first-line-indent: 0pt, justify: false, leading: 0.75em, spacing: 0pt)
+  #if label != none {{
+    context grid(columns: (calc.max({ref_width}pt, measure(label).width + 4pt), 1fr), label, body)
+  }} else {{
+    set par(hanging-indent: {ref_width}pt)
+    body
+  }}
+]
 #let tsSource(body) = block(width: 100%, above: {source_style.get("before",5)}pt, below: {source_style.get("after",6)}pt)[
   #set par(first-line-indent: {source_style.get("indent",0)}pt, justify: false, leading: 0.8em)
   #align({source_align})[#text({text_format("source_note",body_fonts,"10pt","regular",source_color)})[#body]]
@@ -1831,6 +1839,7 @@ def build_docx(
                 "--to=docx",
                 *(["--lua-filter", str(Path(__file__).with_name("crossrefs.lua"))] if crossrefs else []),
                 *citation_args,
+                "--lua-filter", str(Path(__file__).with_name("references.lua")),
                 f"--resource-path={input_md.parent}{os.pathsep}{svg_dir}",
                 *([] if opts["highlight"] else ["--syntax-highlighting=none"]),
                 "-o",
@@ -1915,6 +1924,7 @@ def build_docx(
     cfg_style("Caption", 10.5, fixed_line=16, before=12, after=6, ch=CH_HEAD, bold=True, color=ACCENT)
     cfg_style("Image Caption", 10.5, fixed_line=16, before=6, after=14, ch=CH_HEAD, bold=True, color=BLACK)
     cfg_style("Table item", 9.8, fixed_line=15.0, before=2, after=2, ch=CH_BODY, color=BLACK)
+    cfg_style("Reference Heading", 12, fixed_line=19, before=9, after=4, ch=CH_HEAD, bold=True, color=BLACK)
     cfg_style("Ref Item", 10.5, fixed_line=17.5, before=0, after=3, ch=CH_BODY, color=BLACK)
     cfg_style("Center Heading Custom", 16, fixed_line=24, before=6, after=12, ch=CH_HEAD, bold=True, color=ACCENT)
     if "Source Code" in d.styles:
@@ -2111,7 +2121,6 @@ def build_docx(
         return f"{label}：" if eff_callout_style == "leftbar" else f"{label}　"
 
     # Style body paragraphs
-    in_refs = False
     target_img_emu = int(Mm(printable_mm * 0.96))
     max_img_h_emu = int(Mm(min(175.0, page["height"]-page["top"]-page["bottom"]-15) if page else 175.0))
     for p in list(d.paragraphs):
@@ -2182,22 +2191,15 @@ def build_docx(
                              bold=run.bold, italic=run.italic)
             continue
         if sn == "Heading 1":
-            in_refs = (txt == "参考文献")
             pf.keep_with_next = True
             pf.first_line_indent = Pt(0)
             set_para_border(p)
-            if txt == "附录" or (txt == "参考文献" and opts["mode"] == "academic" and not citation_args):
+            if txt == "附录":
                 pf.page_break_before = True
             continue
         if sn in ("Heading 2", "Heading 3"):
             pf.keep_with_next = True
             pf.first_line_indent = Pt(0)
-            continue
-        if in_refs and re.match(r"^\[\d+\]", txt):
-            p.style = "Ref Item"
-            p.alignment = A.JUSTIFY
-            pf.left_indent = Pt(24)
-            pf.first_line_indent = Pt(-24)
             continue
         if crossrefs and p._p.xpath('./w:bookmarkStart[contains(@w:name,"CnRefeq")]'):
             p.alignment = A.RIGHT
@@ -2233,14 +2235,36 @@ def build_docx(
             r"^(?:数据来源|资料来源|图片来源|图源|资料出处|来源|出处|示例说明|注|表注|图注|sources?|note)(?:[：:]|[　 \t])", txt, re.I
         ):
             p.style="Source Attribution"
-            pf.first_line_indent=None
-            p.alignment=None
+            previous=p._p.getprevious()
+            if previous is not None and previous.tag==qn("w:p"):
+                lead = Paragraph(previous, p._parent)
+                if lead.style.name in ("Image Caption", "Caption") or previous.xpath(".//w:drawing"):
+                    lead.paragraph_format.keep_with_next = True
+            if previous is not None and previous.tag == qn("w:tbl"):
+                for tail in previous.xpath("./w:tr[last()]/w:tc/w:p[last()]"):
+                    Paragraph(tail, p._parent).paragraph_format.keep_with_next = True
+            pf.first_line_indent = None
+            p.alignment = None
             continue
-        previous=p._p.getprevious()
-        translated_figure = (previous is not None and re.match(r"^Fig(?:ure)?[.]?\s*\d+\s",txt,re.I)
-            and previous.xpath('./w:pPr/w:pStyle[@w:val="ImageCaption"]'))
-        if sn == "Image Caption" or translated_figure or (previous is not None and previous.find(".//" + qn("w:drawing")) is not None and re.match(r"^(?:图\s*\d+|Figure\s+\d+)", txt)):
+        previous = p._p.getprevious()
+        translated_figure = (
+            previous is not None
+            and re.match(r"^Fig(?:ure)?[.]?\s*\d+\s", txt, re.I)
+            and previous.xpath('./w:pPr/w:pStyle[@w:val="ImageCaption"]')
+        )
+        if (
+            sn == "Image Caption"
+            or translated_figure
+            or (
+                previous is not None
+                and previous.find(".//" + qn("w:drawing")) is not None
+                and re.match(r"^(?:图\s*\d+|Figure\s+\d+)", txt)
+            )
+        ):
+            if translated_figure:
+                Paragraph(previous, p._parent).paragraph_format.keep_with_next = True
             p.style = "Image Caption"
+            pf.keep_together = True
             p.alignment = A.CENTER
             pf.first_line_indent = Pt(0)
             continue
@@ -2249,6 +2273,7 @@ def build_docx(
             and nxt.getnext().tag==qn("w:tbl") and re.match(r"^Table\s+\d+\s","".join(nxt.xpath(".//w:t/text()"))))
         if nxt is not None and (nxt.tag.endswith("}tbl") or bilingual_table) and re.match(r"^(?:表\s*(?:[A-Z]\.)?\d+|Table\s+\d+)", txt):
             p.style = "Caption"
+            pf.keep_together=True
             p.alignment = A.CENTER
             pf.first_line_indent = Pt(0)
             pf.keep_with_next = True
@@ -2295,7 +2320,10 @@ def build_docx(
             for j, cell in enumerate(row.cells):
                 cell.width = Mm(widths[j])
                 cell.vertical_alignment = VA.CENTER
-                set_cell_margins(cell)
+                if details.get("cell",{}).get("pt",11)<=9:
+                    set_cell_margins(cell,top=42,bottom=42)
+                else:
+                    set_cell_margins(cell)
                 if business and i==0 and not layout:
                     word_layout.insert_property(cell._tc.get_or_add_tcPr(),new_el("shd",fill=ACCENT,val="clear"))
                 top_b = {"sz": 12, "color": ACCENT} if i == 0 else None
@@ -2357,6 +2385,8 @@ def build_docx(
         if layout.get("_section_starts"):
             from word_template import map_sections
             map_sections(d, details, layout["_section_starts"])
+    from reference_layout import format_references
+    format_references(d,layout)
     if check_text:
         check_tracked(d, tracked, callout_prefix)
     result = word_layout.inventory(d)
@@ -2394,6 +2424,7 @@ def main():
     ap.add_argument("--margin-tb", type=float, default=28.0, help="上下页边距 mm（默认 28）")
     ap.add_argument("--margin-lr", type=float, default=30.0, help="左右页边距 mm（默认 30）")
     ap.add_argument("--bibliography", type=Path, help="使用本地 BibTeX、BibLaTeX 或 CSL JSON 文献库解析 [@key]")
+    ap.add_argument("--citation-style", choices=("numeric","author-date"), help="顺序编码，或 Pandoc 默认著者年份制。院系指定格式用 --csl")
     ap.add_argument("--csl", type=Path, help="与 --bibliography 一起使用的本地 CSL 引用样式")
     ap.add_argument("--template", type=Path, help="提取并应用版式（.docx/.dotx/文本型 .pdf/.json/@名称）")
     ap.add_argument("--style-map",type=Path,help="Word 角色与段落样式名的 JSON 映射")
@@ -2568,6 +2599,9 @@ def main():
             )
             if re.search(r'"t"\s*:\s*"Cite"', parsed.stdout):
                 ap.error("原稿含文献引用 [@key]，请用 --bibliography 指定本地文献库")
+    if args.citation_style:
+        if args.csl or not args.bibliography:ap.error("--citation-style 要求本地文献库，不能与 --csl 同用")
+        if args.citation_style=="numeric":args.csl=Path(__file__).with_name("numeric.csl")
     if args.csl and not args.bibliography:
         ap.error("--csl 需要 --bibliography")
     if args.bibliography:
@@ -2581,7 +2615,7 @@ def main():
             str(args.bibliography.expanduser().resolve()),
         ]
         if not re.search(
-            r"^#+\s+(参考文献|References)\s*$|^reference-section-title:|\{#refs[ .}]",
+            r"^(?:#+\s+)?(?:参考文献|References|Bibliography)[：:]?[ \t]*$|^reference-section-title:|\{#refs[ .}]",
             raw,
             re.I | re.M,
         ):
