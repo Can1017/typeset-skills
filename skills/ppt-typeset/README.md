@@ -20,7 +20,7 @@ uv run scripts/inspect_pptx.py out/demo.pptx --sheet --out-dir out/preview
 
 ## 从文档到汇报
 
-让助手制作时，可以直接说「用这份讲义做 6 分钟课堂汇报，保留原表，标明出处，讲稿放在备注里」。没指定风格时，按标题、关键指标和代码块选择版式。可提供实际的 PPTX 或 POTX 模板。
+可以直接说「用这份讲义做 6 分钟课堂汇报，像科学杂志一样用大图讲故事，公式推导放备注」。只给讲义、没有说明视觉方向时，助手会先问一次。回复「你来定」即可得到一份适合现场观看的均衡稿。指定沿用模板或只改已有页面时，助手会尊重原版式。直接运行命令不会弹出问题。
 
 ```bash
 uv run scripts/build_slides.py examples/brief.md --seconds 90 -o out/talk.pptx
@@ -57,19 +57,26 @@ uv run scripts/build_slides.py lesson.md --template school.pptx --example 5 --sc
 
 [图组、可编辑数字和示例页的参数](references/workflows.md#图片和示例页)
 
-## 同一份数据，两种视觉偏好
+## 按需要安排数据和图表
 
-使用[自习室教学示例](examples/metrics.md)和[逐页计划](examples/indicators.json)。可把 `ppt.tone` 写入项目的 `.typeset.yaml`，也可直接用命令指定。
+用[自习室教学示例](examples/metrics.md)和[逐页计划](examples/indicators.json)生成一份汇报。数字、图表和说明都能在 PowerPoint 中继续编辑。
 
 ```bash
-uv run scripts/build_slides.py examples/metrics.md --plan examples/indicators.json --compare-tones -o out/tones
+uv run scripts/build_slides.py examples/metrics.md --plan examples/indicators.json -o out/metrics.pptx
 ```
 
-| 朴素版 · 指标横排 | 鲜明版 · 侧栏和单列高亮 |
-|---|---|
-| ![朴素版](docs/metrics-plain.jpg) | ![鲜明版](docs/metrics-vivid.jpg) |
+<details>
+<summary>可选示例 · 同一组数据怎样突出不同重点</summary>
 
-两图来自同一份模拟数据，由 PowerPoint 导出。两种风格都保留可编辑图表。可为个别页指定色底，默认让数字直接落在页面上。[视觉偏好、数据层级和原生对象编辑](references/native_and_data.md)
+| 横排指标便于逐项核对 | 侧栏为图表留出更多高度 |
+|---|---|
+| ![指标横排](docs/metrics-plain.jpg) | ![指标侧栏](docs/metrics-vivid.jpg) |
+
+两图由 PowerPoint 导出。需要比较不同表达方式时可用 `--compare-tones` 试排，也可以单独选择布局、色板和强调方式。
+
+</details>
+
+[视觉偏好、数据层级和原生对象编辑](references/native_and_data.md)
 
 ## 局部改稿并比较
 
@@ -82,7 +89,7 @@ uv run scripts/revise.py out/demo.pptx --edits out/edits.json --keep 1,3 -o out/
 uv run scripts/check_pptx.py out/v2.pptx --delivery
 ```
 
-输出包括原稿备份、变更清单、修改前后对照图和新稿。文字替换要求唯一匹配。还支持原位换图、更新已有备注。未指定的页默认锁定。若保留页有意外变化则停止发布新稿。需要重新设计整页时请看[增量修订说明](references/pptx_cn_pitfalls.md#增量更新工作流)。
+输出包括原稿备份、变更清单、修改前后对照图和新稿。文字替换要求唯一匹配。还支持原位换图、更新已有备注。未指定的页默认锁定。若保留页有意外变化则停止发布新稿。需要重新设计整页时请看[增量修订说明](references/pptx_cn_pitfalls.md#4-增量更新工作流保护用户手工编辑)。
 
 ## 验收与环境
 

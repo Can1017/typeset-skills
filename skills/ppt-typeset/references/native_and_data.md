@@ -2,7 +2,7 @@
 
 ## 选择表达强度
 
-朴素版和鲜明版可使用同一份文案、数据和讲稿。优先采用使用者偏好。讲台远看、投影和留档阅读对字号、信息量的要求可能不同。
+先按[开始前确认风格](../SKILL.md#开始前确认风格)了解意图。用户可以自由描述想要的效果。例如“像展览图录，留足看图的空间”可以采用大图、简短图注和少量文字。“供会后查阅”可以给表格更多空间，保留单位和口径。下面是可组合的工具参数，无需让用户选择。
 
 | 选项 | 效果 |
 |---|---|
@@ -11,7 +11,7 @@
 | `--tone vivid` | 拉开数字和单位字号，突出主指标。无外部模板时可用强调色封面和结束页 |
 | `--compare-tones` | 在一个新目录中导出两版源文件、每页预览、讲稿与 PDF。需安装 PowerPoint 或 LibreOffice |
 
-在 `.typeset.yaml` 的 `ppt:` 下写 `tone: plain` 或 `tone: vivid`。单次命令覆盖项目设置，逐页计划的 `tone` 覆盖全稿。比较时，有逐页指定的页面仍然按指定设置生成。外部模板保留自带母版和装饰，深色内容区域请设置合适的 `ink` 与 `accent`。严格使用手动槽位时保持原版式。
+项目有固定偏好时，可在 `.typeset.yaml` 的 `ppt:` 下设置 `style`、`palette` 或 `tone`。单次命令覆盖项目设置，逐页计划的 `tone` 覆盖全稿。只有要求比较时才试排多版。外部模板保留自带母版和装饰，深色内容区域请设置合适的 `ink` 与 `accent`。严格使用手动槽位时保持原版式。
 
 默认让数字直接落在页面上。仅在有特殊需要的一页添加 `"surface":"band"`，作用于该页的 `highlight` 或 `indicators`。短汇报宜先看整套缩略图，检查重复底色是否分散了对主要信息的注意力。
 
@@ -20,8 +20,8 @@
 [完整提示材料](../examples/metrics.md) · [可运行计划](../examples/indicators.json)
 
 ```bash
-uv run scripts/build_slides.py examples/metrics.md --plan examples/indicators.json --compare-tones -o out/variants
-uv run scripts/check_pptx.py out/variants/vivid.pptx --delivery
+uv run scripts/build_slides.py examples/metrics.md --plan examples/indicators.json -o out/metrics.pptx
+uv run scripts/check_pptx.py out/metrics.pptx --delivery
 ```
 
 每页 `indicators` 接受 1 到 4 组已核实的 `value`、`label` 和可选的 `detail`。在值中保留量纲，说明处写分母、时期或统计范围。`primary` 从 1 起，默认强调第一项。`emphasize` 必须精确匹配一个类目，适用于单系列柱形、条形图和表格首列。核对类目与指标的关系由作者负责。不同单位不要共用一根数轴。
@@ -41,7 +41,7 @@ uv run scripts/check_pptx.py out/variants/vivid.pptx --delivery
 }
 ```
 
-`row` 将指标横排。`rail` 在图表旁纵排 1 到 3 项。自动模式在空间足够的鲜明版宽屏图表页尝试侧栏，其他情况横排。可在讲义里使用朴素版，也可为个别报告页固定布局。单项数据可使用 `highlight`。同一页不要混用 `highlight`、`--focus` 和 `indicators`。重点数字不会从正文自动推算。表格或图表改变后，记得同步口播、图注、重点数字和无障碍说明。
+`row` 将指标横排。`rail` 在图表旁纵排 1 到 3 项。布局自动选择时，`tone: vivid` 且空间充足的宽屏图表页尝试侧栏，其他情况横排。需要确定位置时可单独指定布局。单项数据可使用 `highlight`。同一页不要混用 `highlight`、`--focus` 和 `indicators`。重点数字不会从正文自动推算。表格或图表改变后，记得同步口播、图注、重点数字和无障碍说明。
 
 ## 在原生演示稿中局部替换
 

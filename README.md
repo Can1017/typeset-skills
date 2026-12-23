@@ -9,6 +9,10 @@
 
 ---
 
+## 从一句需求开始
+
+文档和 PPT 都可以用日常语言指定风格，或说明要沿用哪份模板。新做或改版时，若还没有风格方向，助手会先问一次。说「你来定」或「按默认」即可直接得到一版适合场景的均衡稿。一次委托两个成品也只问一次，只有需要比较时才试排多版。
+
 ## 实渲染效果一览
 
 ### `ppt-typeset` · 本机 Microsoft PowerPoint 实渲（6 套色板 · 开放 KPI · 时间轴 · `svg2pptx` 原生矢量 · 三线表与帕累托图）
@@ -76,7 +80,7 @@ typeset-skills/
 ## 参考文献、数据表达和原生编辑
 
 - [手写编号、本地 CSL 与中英文参考文献](skills/doc-typeset/references/bibliography.md)
-- [同一份数据的两种视觉偏好](skills/ppt-typeset/README.md#同一份数据两种视觉偏好) · [按对象 ID 改组合、表格和图表](skills/ppt-typeset/references/native_and_data.md)
+- [按需要安排数据和图表](skills/ppt-typeset/README.md#按需要安排数据和图表) · [按对象 ID 改组合、表格和图表](skills/ppt-typeset/references/native_and_data.md)
 
 ## 有现成模板时
 

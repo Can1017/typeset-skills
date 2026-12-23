@@ -11,6 +11,14 @@ description: >-
 
 > **路径约定**：始终从本 `SKILL.md` 所在目录执行 `uv run scripts/...`；输入/输出文件使用绝对路径并写回用户项目目录；绝不覆盖原始输入或范文。
 
+## 开始前确认风格
+
+1. 新写或重新设计时，先看本次要求、前文已确认的偏好、指定沿用的模板和明确的风格配置。已有风格方向就直接按要求做，以本次说明为准。未指定的细节按文体补齐。只做校对、审查、填表、局部修改或原样转换时沿用原稿，跳过风格提问。
+2. **没有风格要求时，动笔前先用一个开放式问题询问用户**，等用户答复后再定风格。仅有题目、文体或内容资料时也要问。可与其他必要问题合并，文档和 PPT 一起做时只问一次，允许两者各有风格。
+3. 用户已明确交由你决定、要求直接使用默认风格，或问过后仍无具体偏好，直接交付一版均衡稿，不再追问。按读者和文体选择自然的措辞、清楚的标题层级、适中的留白与少量强调。无人交互的批处理同样使用默认设置。
+
+可结合任务问「这份报告的语气和版面有什么偏好？没有的话，我会写得正式易读，排版留白适中。」只排版时只问版面，保留原文。不要限定选项。只有用户需要比较时才生成多版。
+
 ## 分工
 
 模型判断读者需要、措辞、论证、来源真实性和适用边界。脚本只做本地结构、格式和显式一致性检查。不要把摘录匹配当作事实核验，也不要自动把私人稿件送往外部服务。润色时尊重用户指定文样，交付前以陌生读者视角复看结论、条件和下一步。[审阅示例](references/revisions.md)
@@ -22,7 +30,7 @@ description: >-
 | 新写、扩写或润色文稿 | 结论先行、按读者问题组织，严控修改边界 | [writing_and_style_guide.md](references/writing_and_style_guide.md) |
 | 日常文书、作业核对或润色比对 | 用 `review_writing.py --brief / --against` 核查 | [daily_writing.md](references/daily_writing.md) |
 | 文献、脚注与引文 | 按院系要求选本地 CSL。通用顺序编码用 `--citation-style numeric`，著者年份制用 `author-date`。只排现有条目时保留原次序和标识 | [文献排版](references/bibliography.md) |
-| 直接排版（未提模板） | 按文体直接选下表预设，勿索要外部模板 | 见第 2 节 |
+| 直接排版（未提模板） | 按上面的风格确认结果选择预设或自定义参数，模板可选 | 见第 2 节 |
 | 审阅或写入 Word 修订痕迹与批注 | 先用 `revise_docx.py --inspect` 读取已有修订与批注锚点；写入时用 `revise_docx.py --author --edits` 另存新稿并回读 | [revisions.md](references/revisions.md) |
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式。自定义 Word 样式可配 `--style-map`，需封面、页眉、编号时加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
 | 研究期刊、多节范文或双语模板 | `--inspect-template --deep-template` 预检并保存 JSON。看取样量、说明颜色、摘要和分节，必要时修正 JSON。按唯一段落指定 `--section-start` | [多节与双语](references/template_workflow.md#多节与双语) |

@@ -86,7 +86,7 @@ uv run scripts/build_slides.py talk.md --template school.pptx --layouts layouts.
 
 ## 现场稿的选材与节奏
 
-无模板时根据标题、关键指标和代码块选择风格。明确的 `--style` 以及项目配置优先。默认提供学术浅色、技术深蓝、商务深绿，商务首尾页可用深色。不会在页面顶部强制添加装饰色条。原稿文件名和行号留在备注，公开来源可用 `--credit`。
+交互创作先按[开始前确认风格](../SKILL.md#开始前确认风格)处理。直接运行脚本时不提问。无模板且未显式选择时，脚本结合项目配置、标题、关键指标和代码块选择版式。原稿文件名和行号留在备注，公开来源可用 `--credit`。
 
 `--focus` 接受按页的一至两组数字和说明，限纯文字页。`--plan` 接受按页的 `section`、`credit`、`role`、`notes`、`seconds` 或 `chart`，可同时使用。`role` 取 cover、content、data、picture、steps、focus、closing。逐页秒数须填全且与总时长一致。转换表格时第一列是唯一类别，其余列为原始数值，单位写在表头。百分数字符串和重复类别会被拒绝。原始表格留在讲稿 JSON，勿将私人记录直接外发。
 
