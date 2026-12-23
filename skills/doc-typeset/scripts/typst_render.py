@@ -75,7 +75,8 @@ def _table_widths(scores, cells, width_pt):
         for row in cells:
             if col >= len(row):
                 continue
-            plain = re.sub(r"#\w+|\$[^$]*\$|<[^>]+>", "", row[col])
+            plain = re.sub(r'#link\("[^"]*"\)\[([^\]]*)\]', r"\1", row[col])
+            plain = re.sub(r"#\w+|\$[^$]*\$|<[^>]+>", "", plain)
             for word in re.findall(r"[A-Za-z0-9]+", plain):
                 lengths.append(sum(8 if c in "MW" else 7 if c.isupper() else 5.8 for c in word))
         # Two insets plus rounding allowance. Reserve room for at least two CJK glyphs.

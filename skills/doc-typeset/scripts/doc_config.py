@@ -369,7 +369,8 @@ def bool_opt(val: Optional[str], default: Optional[bool] = None) -> Optional[boo
 
 def _visual_len(cell_typ: str) -> int:
     """Estimate visual display width (CJK = 2, ASCII = 1) ignoring Typst markup."""
-    s = re.sub(r"#(?:strong|emph|text|raw)\[([^\]]*)\]", r"\1", cell_typ)
+    s = re.sub(r'#link\("[^"]*"\)\[([^\]]*)\]', r"\1", cell_typ)
+    s = re.sub(r"#(?:strong|emph|text|raw)\[([^\]]*)\]", r"\1", s)
     s = re.sub(r"\$[^$]*\$", "XXXXXX", s)
     s = re.sub(r"#footnote\[[^\]]*\]", "", s)
     s = re.sub(r"[\[\]`*]", "", s).strip()
