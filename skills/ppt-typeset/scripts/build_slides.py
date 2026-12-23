@@ -159,6 +159,7 @@ def wrap_prose(text, width, size):
 
 def evidence(slide, item, rect, palette=None):
     x, y, w, h = rect
+    accent = data_layout.color(item, (palette or kit.PALETTE_DEFAULT)["primary"])
     if "code" in item:
         font = min(
             14,
@@ -196,8 +197,7 @@ def evidence(slide, item, rect, palette=None):
         if h < 0.36 * len(rows):
             raise ValueError("Insufficient table height. Use fewer rows or a separate page")
         selected = [i for i, row in enumerate(rows) if i and row[0] == item.get("emphasize")]
-        table_accent = data_layout.color(item, kit.PALETTE_DEFAULT["primary"])
-        subtle = kit.RGBColor(*(round(244 + 0.04 * c) for c in table_accent))
+        subtle = kit.RGBColor(*(round(244 + 0.04 * c) for c in accent))
         tab = kit.add_three_line_table(
             slide,
             x,
@@ -207,11 +207,10 @@ def evidence(slide, item, rect, palette=None):
             rows,
             font_size=14,
             highlight_rows=selected,
-            accent=table_accent,
+            accent=accent,
             accent_soft=subtle,
         )
         if item.get("tone") == "vivid":
-            accent = table_accent
             for cell in tab.rows[0].cells:
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = accent
@@ -228,7 +227,7 @@ def evidence(slide, item, rect, palette=None):
             from pptx.enum.chart import XL_LABEL_POSITION
             from pptx.util import Pt
 
-            if palette and len(chart.series) == 2:
+            if palette and not item.get("external_template") and len(chart.series) == 2:
                 for series, key in zip(chart.series, ("muted", "primary")):
                     series.format.fill.solid()
                     series.format.fill.fore_color.rgb = palette[key]
@@ -243,9 +242,7 @@ def evidence(slide, item, rect, palette=None):
                 labels.font.bold = True
                 chart.category_axis.tick_labels.font.size = Pt(12)
         if item.get("emphasize"):
-            data_layout.highlight_chart(
-                chart, item, data_layout.color(item, kit.PALETTE_DEFAULT["primary"])
-            )
+            data_layout.highlight_chart(chart, item, accent)
 
 
 def speech(item, seconds):
@@ -356,7 +353,9 @@ def build(
         prs.slide_width = Inches(40 / 3)
         prs.slide_height = Inches(7.5)
         kit.set_theme_fonts(prs)
-        builtins = layouts_api.install(prs, style, kit.get_palette(palette))
+    colors = kit.get_palette(palette or "swiss_slate")
+    if not template:
+        builtins = layouts_api.install(prs, style, colors)
     slots = slots or {}
     if not isinstance(slots, dict) or not set(slots) <= set(map(str, range(1, len(entries) + 1))) | {
         "default"
@@ -479,9 +478,7 @@ def build(
                 else:
                     native = builtins["picture" if image_pages.images(item) else "content"]
                 slide = prs.slides.add_slide(native)
-            rect = image_pages.compose(
-                prs, slide, item, role, kit.get_palette(palette or "swiss_slate")["primary"], wrap_prose
-            )
+            rect = image_pages.compose(prs, slide, item, role, colors["primary"], wrap_prose)
         elif template:
             native = layouts_api.choose(prs, item, role, layouts.get(str(n), layout))
             slide, rect = inherit(prs, native, item, slots.get(str(n), slots.get("default", {})))
@@ -491,7 +488,7 @@ def build(
         if asset and not rect:
             raise ValueError(f"Slide {n} requires a media layout")
         if rect != "inserted":
-            evidence(slide, item, rect or (0, 0, 0, 0), None if template else kit.get_palette(palette))
+            evidence(slide, item, rect or (0, 0, 0, 0), colors)
         for ph in list(slide.placeholders):
             if (
                 ph.has_text_frame

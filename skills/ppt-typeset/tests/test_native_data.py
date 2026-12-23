@@ -258,3 +258,30 @@ def test_shared_chart_guard_and_consistency(tmp_path):
     good = tmp_path / "good.pptx"
     revise(src, good, objects={"1": edits[1:]}, visual=False)
     assert not check(good)
+
+
+@pytest.mark.parametrize(
+    "palette, accent, expected",
+    [(None, None, "165B45"), ("swiss_slate", None, "1E3A5F"), ("forest_jade", "65205A", "65205A")],
+)
+def test_auto_uses_one_accent_for_metrics_chart_and_table(tmp_path, palette, accent, expected):
+    import json
+
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    src = examples / "metrics.md"
+    entries = drafts(src)
+    directions = json.loads((examples / "indicators.json").read_text(encoding="utf-8"))
+    if accent:
+        for n in ("2", "3"):
+            directions[n]["accent"] = accent
+    configure(entries, directions)
+    dest = tmp_path / "single.pptx"
+    plan = build(entries, dest, source=src, style="business", palette=palette)
+    assert all(entry["tone"] == "auto" for entry in plan)
+    slides = Presentation(dest).slides
+    metric = next(s for s in slides[1].shapes if s.name == "Indicator 1 value")
+    chart = next(s.chart for s in slides[1].shapes if s.has_chart)
+    table = next(s.table for s in slides[2].shapes if s.has_table)
+    assert str(metric.text_frame.paragraphs[0].runs[0].font.color.rgb) == expected
+    assert str(chart.series[0].points[1].format.fill.fore_color.rgb) == expected
+    assert str(table.cell(3, 0).text_frame.paragraphs[0].runs[0].font.color.rgb) == expected
