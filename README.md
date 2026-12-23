@@ -9,23 +9,30 @@
 
 ---
 
-## 按文体和模板制作
-
-[研究短文、校刊范文与审批简报对照](skills/doc-typeset/docs/examples.md#同一份数据两种写作任务) · [Word 自定义样式](skills/doc-typeset/references/template_workflow.md#word-模板角色映射) · [PowerPoint 命名版式和模板映射](skills/ppt-typeset/references/workflows.md#从真实版式开始)
-
-![两分钟食堂试点汇报，使用关键指标、数据对照和结论三个命名版式](skills/ppt-typeset/docs/layouts.jpg)
-
 ## 实渲染效果一览
 
-### `ppt-typeset` · 本机 Microsoft PowerPoint 实渲（多色板 · 三线表 · 原生图表 · `svg2pptx` 矢量编译）
+### `ppt-typeset` · 本机 Microsoft PowerPoint 实渲（6 套色板 · 开放 KPI · 时间轴 · `svg2pptx` 原生矢量 · 三线表与帕累托图）
 
-[![ppt-typeset 多色板与原生矢量实渲画廊](docs/previews/ppt_palettes_showcase.jpg)](docs/previews/ppt_palettes_showcase.jpg)
+> 可运行完整复现脚本：[skills/ppt-typeset/examples/showcase_deck.py](skills/ppt-typeset/examples/showcase_deck.py)（全稿 100% 原生可编辑，含 6 套内置命名色板与 `svg2pptx` 矢量形状编译）
 
-### `doc-typeset` · Typst 印刷级 PDF & 同步 Word（5 套中文字体方案 · 按文体设置提示段落）
+[![ppt-typeset 六页多风格专题汇报实渲画廊](docs/previews/ppt_flagship_showcase.jpg)](docs/previews/ppt_flagship_showcase.jpg)
+
+### `doc-typeset` · Typst 印刷级 PDF & 同步 Word（公式 · 架构图 · 双联图 · 三线表 · 代码高亮 · 无框提示块）
+
+[![doc-typeset 四页技术白皮书实渲画廊](docs/previews/doc_flagship_showcase.jpg)](docs/previews/doc_flagship_showcase.jpg)
+
+<details>
+<summary>查看更多文体与模板实渲对比（食堂试点命名版式 · 讲义 · 四种提示块 · 校刊范文）</summary>
+
+- [研究短文、校刊范文与审批简报对照](skills/doc-typeset/docs/examples.md#同一份数据两种写作任务) · [Word 自定义样式](skills/doc-typeset/references/template_workflow.md#word-模板角色映射) · [PowerPoint 命名版式和模板映射](skills/ppt-typeset/references/workflows.md#从真实版式开始)
+
+![两分钟食堂试点汇报，使用关键指标、数据对照和结论三个命名版式](skills/ppt-typeset/docs/layouts.jpg)
 
 | 内置讲义版（`editorial` + `surface` 无框提示块） | 四种印刷级提示块实渲对比（`surface` / `hanging` / `rule` / `frame`） |
 |:---:|:---:|
 | [![doc-typeset 讲义首页](skills/doc-typeset/docs/previews/lesson.png)](skills/doc-typeset/docs/previews/lesson.png) | [![doc-typeset 提示块实渲对比](skills/doc-typeset/docs/previews/callouts.png)](skills/doc-typeset/docs/previews/callouts.png) |
+
+</details>
 
 ---
 

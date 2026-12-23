@@ -1143,7 +1143,7 @@ def build_pdf(
     if has_abstract:
         first_h1_typ = re.search(r"^=\s+", raw_typ, re.M)
         if first_h1_typ:
-            preface_typ = raw_typ[: first_h1_typ.start()].strip()
+            preface_typ = re.sub(r"#pagebreak\([^)]*\)\s*", "", raw_typ[: first_h1_typ.start()]).strip()
             main_typ = raw_typ[first_h1_typ.start() :]
             parts = [x.strip() for x in preface_typ.split("\n\n") if x.strip()]
             if parts:
@@ -1798,6 +1798,28 @@ def build_docx(
     pandoc_bin = find_pandoc()
     preprocessed_md = preprocess_admonitions_md(md_text, eff_callout_style)
     with tempfile.TemporaryDirectory() as folder:
+        # Rasterize local .svg images to 300 DPI PNG for Word compatibility (Typst PDF keeps vector SVG).
+        svg_dir = Path(folder) / "svg_png"
+        def _svg_for_docx(m):
+            alt_txt, raw_url = m.group(1), m.group(2)
+            url_clean = raw_url.strip().strip("<>")
+            if not url_clean.lower().endswith(".svg") or "://" in url_clean:
+                return m.group(0)
+            src_svg = (input_md.parent / url_clean).resolve()
+            if not src_svg.is_file():
+                return m.group(0)
+            try:
+                import pymupdf
+                svg_dir.mkdir(exist_ok=True)
+                out_png = svg_dir / f"{src_svg.stem}_{abs(hash(str(src_svg))) % 100000}.png"
+                if not out_png.exists():
+                    with pymupdf.open(str(src_svg)) as sdoc:
+                        sdoc[0].get_pixmap(dpi=300, alpha=True).save(str(out_png))
+                return f"![{alt_txt}]({out_png.as_posix()})"
+            except Exception:
+                return m.group(0)
+
+        preprocessed_md = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", _svg_for_docx, preprocessed_md)
         prep_md_path = Path(folder) / "prep.md"
         prep_md_path.write_text(preprocessed_md, encoding="utf-8")
         raw_docx = Path(folder) / "raw.docx"
@@ -1809,7 +1831,7 @@ def build_docx(
                 "--to=docx",
                 *(["--lua-filter", str(Path(__file__).with_name("crossrefs.lua"))] if crossrefs else []),
                 *citation_args,
-                f"--resource-path={input_md.parent}",
+                f"--resource-path={input_md.parent}{os.pathsep}{svg_dir}",
                 *([] if opts["highlight"] else ["--syntax-highlighting=none"]),
                 "-o",
                 str(raw_docx),

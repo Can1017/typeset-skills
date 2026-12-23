@@ -324,14 +324,16 @@ def test_palettes_typeset_config_and_svg2pptx():
         cfg = kit.load_typeset_config(sub, section="ppt")
         assert cfg["palette"] == "deep_navy" and cfg["style"] == "business" and cfg["author"] == "测试作者"
 
-        # 3. svg2pptx compiles canonical SVG flowchart into native clickable PowerPoint shapes
+        # 3. svg2pptx compiles canonical SVG flowchart (rect, polygon diamond, polyline, opacity, text)
         svg = (
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 180">'
-            '<rect x="20" y="40" width="150" height="80" rx="10" fill="#EEF2F6" stroke="#2C4A6E" stroke-width="2"/>'
-            '<text x="95" y="88" font-size="16" font-weight="bold" text-anchor="middle" fill="#1F2937">输入提示词</text>'
-            '<line x1="170" y1="80" x2="245" y2="80" stroke="#94070A" stroke-width="2" marker-end="url(#arr)"/>'
-            '<circle cx="290" cy="80" r="42" fill="#FAF0F0" stroke="#94070A" stroke-width="2"/>'
-            '<text x="290" y="86" font-size="15" text-anchor="middle" fill="#94070A">证明器</text>'
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200">'
+            '<rect x="20" y="50" width="150" height="80" rx="10" fill="#EEF2F6" fill-opacity="0.85" stroke="#2C4A6E" stroke-width="2"/>'
+            '<text x="95" y="96" font-size="16" font-weight="bold" text-anchor="middle" fill="#1F2937">输入提示词</text>'
+            '<polyline points="170,90 215,90 215,60 250,60" fill="none" stroke="#94070A" stroke-width="2" marker-end="url(#arr)"/>'
+            '<polygon points="300,30 350,70 300,110 250,70" fill="#FDF6E7" stroke="#B4690E" stroke-width="2"/>'
+            '<text x="300" y="75" font-size="14" text-anchor="middle" fill="#B4690E">判定</text>'
+            '<circle cx="430" cy="70" r="38" fill="#FAF0F0" stroke="#94070A" stroke-width="2"/>'
+            '<text x="430" y="76" font-size="15" text-anchor="middle" fill="#94070A">证明器</text>'
             "</svg>"
         )
         svg_file = td_p / "arch.svg"
@@ -357,7 +359,32 @@ def test_palettes_typeset_config_and_svg2pptx():
         assert rep["errors"] == 0, rep["issues"]
         prs = Presentation(str(out_pptx))
         texts = "".join(sh.text for sh in prs.slides[0].shapes if sh.has_text_frame)
-        assert "输入提示词" in texts and "证明器" in texts
+        assert "输入提示词" in texts and "判定" in texts and "证明器" in texts
+
+        # 4. Editorial primitives + TITLE_FONT_INCONSISTENT detection
+        ed_pptx = td_p / "editorial_kit.pptx"
+        ep = Presentation()
+        ep.slide_width = Inches(13.333)
+        ep.slide_height = Inches(7.5)
+        kit.set_theme_fonts(ep)
+        s0 = ep.slides.add_slide(ep.slide_layouts[6])
+        kit.add_cover_editorial(s0, "专题", "主标题", "副标题", "作者")
+        kit.add_notes(s0, "讲 10 秒")
+        for idx, tmode in enumerate(["serif", "serif", "sans"], 2):
+            sl = ep.slides.add_slide(ep.slide_layouts[6])
+            kit.add_chrome(sl, f"0{idx} · 节", f"页面标题 {idx}", f"0{idx}")
+            if tmode == "sans":
+                for sh in sl.shapes:
+                    if sh.has_text_frame and f"页面标题 {idx}" in sh.text_frame.text:
+                        for r in sh.text_frame.paragraphs[0].runs:
+                            kit.set_run_fonts(r, kit.DEFAULT_SANS, kit.DEFAULT_SANS)
+            kit.add_kpi_strip(sl, 0.65, 1.3, 12.0, [("3.8×", "吞吐", None), ("-62%", "显存", None)])
+            kit.add_callout_strip(sl, 0.65, 5.8, 12.0, "结论", "保持全稿标题字体统一。")
+            kit.add_notes(sl, "讲 20 秒")
+        ep.save(str(ed_pptx))
+        rep_ed = check_pptx.audit_pptx(ed_pptx, forbid_fonts={"Georgia", "Calibri"})
+        assert rep_ed["errors"] == 0, rep_ed["issues"]
+        assert any(i["code"] == "TITLE_FONT_INCONSISTENT" and i["slide"] == 4 for i in rep_ed["issues"])
 
 
 if __name__ == "__main__":

@@ -112,6 +112,20 @@ TODO [23]
             "# 图\n\n```mermaid\ngraph LR\n  A-->B\n```\n", cfg_dir / "m"
         )
         assert cnt == 0 and skipped and "```mermaid" in md_out
+    # Abstract followed by <!-- pagebreak --> + embedded local SVG builds cleanly to both PDF & DOCX
+    (cfg_dir / "fig.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80">'
+        '<rect width="200" height="80" fill="#2C4A6E"/></svg>',
+        encoding="utf-8",
+    )
+    abs_svg_md = cfg_dir / "abs_svg.md"
+    abs_svg_md.write_text(
+        "---\ntitle: 摘要分页与矢量图测试\n---\n\n**摘　要**：测试正文。\n\n**关键词**：测试\n\n"
+        "<!-- pagebreak -->\n\n# 正文\n\n![示意图](fig.svg)\n",
+        encoding="utf-8",
+    )
+    run(BUILD, abs_svg_md, "--no-config", "-o", cfg_dir / "abs_svg_out")
+    assert (cfg_dir / "abs_svg_out.pdf").is_file() and (cfg_dir / "abs_svg_out.docx").is_file()
 
 
 def test_short(root):

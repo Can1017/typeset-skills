@@ -145,6 +145,7 @@ def audit_pptx(
             issues.append(
                 dict(slide=0, code="UNUSED_MEDIA", severity="warning", message=", ".join(unused))
             )
+        title_fonts_by_slide: list[tuple[int, str]] = []
         for page in pages:
             idx, sf = page["slide"], page["part"]
 
@@ -160,7 +161,26 @@ def audit_pptx(
             forbidden_hits = []
             missing = []
             inherited = 0
+            top_title = None
             for obj in items:
+                box = obj["bbox_in"]
+                if (
+                    idx > 1
+                    and box
+                    and box["y"] < wh[1] * 0.14
+                    and obj["runs"]
+                    and any((r["size_pt"] or 0) >= 20 for r in obj["runs"])
+                ):
+                    t_runs = [
+                        r
+                        for r in obj["runs"]
+                        if (r["text"] or "").strip() and (r["size_pt"] or 0) >= 20 and (r["ea"] or r["latin"])
+                    ]
+                    joined = "".join(r["text"] for r in t_runs).strip()
+                    if t_runs and (CJK_RE.search(joined) or sum(ch.isalpha() for ch in joined) >= 4):
+                        face = Counter(r["ea"] or r["latin"] for r in t_runs).most_common(1)[0][0]
+                        if top_title is None or box["y"] < top_title[0]:
+                            top_title = (box["y"], face)
                 for r in obj["runs"]:
                     txt, lat, ea = r["text"], r["latin"], r["ea"]
                     if not txt.strip():
@@ -181,6 +201,8 @@ def audit_pptx(
                             inherited += 1
                         else:
                             missing.append(txt[:16])
+            if top_title is not None:
+                title_fonts_by_slide.append((idx, top_title[1]))
             if missing:
                 issue("CJK_FONT_UNRESOLVED", f"Verify inherited or incomplete CJK fonts: {missing[:3]}")
             full_text = text_of(root)
@@ -277,6 +299,20 @@ def audit_pptx(
                     "ea_fonts": dict(ea_c),
                 }
             )
+
+    if len(title_fonts_by_slide) >= 3:
+        dominant_face, dom_count = Counter(f for _, f in title_fonts_by_slide).most_common(1)[0]
+        if dom_count >= 2:
+            for s_idx, face in title_fonts_by_slide:
+                if face != dominant_face:
+                    issues.append(
+                        {
+                            "slide": s_idx,
+                            "severity": "warning",
+                            "code": "TITLE_FONT_INCONSISTENT",
+                            "message": f"Slide title uses '{face}' while majority of slides use '{dominant_face}'.",
+                        }
+                    )
 
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] == "warning"]

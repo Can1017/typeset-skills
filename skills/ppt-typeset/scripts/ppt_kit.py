@@ -495,6 +495,238 @@ def add_editorial_item(
         add_rule(slide, x, y + item_h - 0.04, w, h=0.012, color=PALETTE_DEFAULT["rule"])
 
 
+def add_kpi_strip(
+    slide,
+    x: float,
+    y: float,
+    w: float,
+    items: Sequence[Tuple[str, str, Optional[RGBColor]]],
+    *,
+    palette: Optional[dict] = None,
+    num_size: float = 24.0,
+    label_size: float = 10.8,
+    bottom_rule: bool = True,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+) -> None:
+    """Open frameless KPI metric bar with crisp tabular numerals and hairline vertical dividers."""
+    if not items:
+        return
+    pal = palette or PALETTE_DEFAULT
+    n = len(items)
+    gap = 0.14
+    col_w = (w - gap * (n - 1)) / n
+    for idx, item in enumerate(items):
+        num_text, label_text = item[0], item[1]
+        accent = item[2] if len(item) > 2 and item[2] is not None else pal["primary"]
+        sx = x + idx * (col_w + gap)
+        add_textbox(
+            slide,
+            sx,
+            y,
+            col_w,
+            0.48,
+            num_text,
+            size_pt=num_size,
+            color=accent,
+            bold=True,
+            font_mode="num",
+            num_font=num_font,
+            sans_font=sans_font,
+        )
+        add_textbox(
+            slide,
+            sx,
+            y + 0.48,
+            col_w,
+            0.34,
+            label_text,
+            size_pt=label_size,
+            color=pal["muted"],
+            font_mode="sans",
+            sans_font=sans_font,
+        )
+        if idx < n - 1:
+            add_rule(slide, sx + col_w + gap * 0.35, y + 0.08, 0.012, h=0.64, color=pal["rule"])
+    if bottom_rule:
+        add_rule(slide, x, y + 0.90, w, h=0.012, color=pal["rule"])
+
+
+def add_timeline_columns(
+    slide,
+    x: float,
+    y: float,
+    w: float,
+    columns: Sequence[Tuple[str, str, str, str, str, str]],
+    *,
+    palette: Optional[dict] = None,
+    sans_font: str = DEFAULT_SANS,
+    num_font: str = DEFAULT_NUM,
+) -> None:
+    """Open multi-column evolution/comparison layout with large muted step/year numerals (zero cards).
+    Each column tuple: (marker, title, subtitle, focus_tag, body, bottom_stat)."""
+    if not columns:
+        return
+    pal = palette or PALETTE_DEFAULT
+    n = len(columns)
+    gap = 0.42
+    col_w = (w - gap * (n - 1)) / n
+    for idx, (marker, title, subtitle, focus, body, stat) in enumerate(columns):
+        cx = x + idx * (col_w + gap)
+        add_textbox(
+            slide,
+            cx,
+            y,
+            min(2.4, col_w),
+            0.70,
+            marker,
+            size_pt=34,
+            color=RGBColor(0xD5, 0xDC, 0xE4),
+            bold=True,
+            font_mode="num",
+            num_font=num_font,
+            sans_font=sans_font,
+        )
+        add_rule(slide, cx, y + 0.76, col_w, h=0.032, color=pal["primary"] if idx == n - 1 else pal["slate"])
+        add_textbox(slide, cx, y + 0.92, col_w, 0.40, title, size_pt=19, color=pal["dark"], bold=True, sans_font=sans_font)
+        add_textbox(slide, cx, y + 1.34, col_w, 0.28, subtitle, size_pt=10.5, color=pal["muted"], sans_font=sans_font)
+        add_textbox(slide, cx, y + 1.72, col_w, 0.34, focus, size_pt=13, color=pal["primary"], bold=True, sans_font=sans_font)
+        add_textbox(slide, cx, y + 2.12, col_w, 1.25, body, size_pt=12.4, color=pal["body"], line_spacing=1.35, sans_font=sans_font)
+        add_rule(slide, cx, y + 3.48, 1.25, h=0.015, color=pal["rule"])
+        add_textbox(slide, cx, y + 3.62, col_w, 0.56, stat, size_pt=12.0, color=pal["slate"], bold=True, line_spacing=1.28, sans_font=sans_font)
+
+
+def add_callout_strip(
+    slide,
+    x: float,
+    y: float,
+    w: float,
+    label: str,
+    body: str,
+    *,
+    palette: Optional[dict] = None,
+    label_w: float = 2.25,
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+) -> None:
+    """Clean editorial bottom conclusion strip: top accent rule + left serif label + right takeaway."""
+    pal = palette or PALETTE_DEFAULT
+    add_rule(slide, x, y, w, h=0.026, color=pal["primary"])
+    add_textbox(
+        slide,
+        x,
+        y + 0.16,
+        label_w,
+        0.42,
+        label,
+        size_pt=14.5,
+        color=pal["primary"],
+        bold=True,
+        font_mode="serif",
+        serif_font=serif_font,
+        sans_font=sans_font,
+    )
+    add_textbox(
+        slide,
+        x + label_w + 0.15,
+        y + 0.16,
+        w - label_w - 0.15,
+        0.78,
+        body,
+        size_pt=12.6,
+        color=pal["dark"],
+        line_spacing=1.36,
+        sans_font=sans_font,
+    )
+
+
+def add_cover_editorial(
+    slide,
+    kicker: str,
+    title: str,
+    subtitle: str,
+    meta_text: str,
+    *,
+    palette: Optional[dict] = None,
+    bg_image: Optional[Path] = None,
+    serif_font: str = DEFAULT_SERIF,
+    sans_font: str = DEFAULT_SANS,
+) -> None:
+    """Layered editorial cover with subtle architectural accent strips (or optional scrim photo)."""
+    pal = palette or PALETTE_DEFAULT
+    prs = slide.part.package.presentation_part.presentation
+    w, h = prs.slide_width / 914400, prs.slide_height / 914400
+    if bg_image and Path(bg_image).is_file():
+        slide.shapes.add_picture(str(bg_image), Inches(0), Inches(0), width=Inches(w), height=Inches(h))
+    else:
+        add_rule(slide, 0, 0, w, h=h, color=pal["primary"])
+        # Subtle layered geometric architectural bands on right third for visual depth
+        r, g, b = pal["primary"][0], pal["primary"][1], pal["primary"][2]
+        band1 = RGBColor(max(0, int(r * 0.80)), max(0, int(g * 0.80)), max(0, int(b * 0.80)))
+        band2 = RGBColor(min(255, int(r * 1.18 + 12)), min(255, int(g * 1.18 + 12)), min(255, int(b * 1.18 + 12)))
+        add_rule(slide, w * 0.72, 0, w * 0.28, h=h, color=band1)
+        add_rule(slide, w * 0.72, 0, 0.04, h=h, color=band2)
+        add_rule(slide, w * 0.76, h * 0.16, w * 0.18, h=0.025, color=pal["primary_soft"])
+        add_rule(slide, w * 0.76, h * 0.82, w * 0.14, h=0.015, color=band2)
+    add_textbox(
+        slide,
+        0.82,
+        1.55,
+        8.6,
+        0.42,
+        kicker,
+        size_pt=15.5,
+        color=pal["primary_soft"],
+        bold=True,
+        font_mode="serif",
+        serif_font=serif_font,
+        sans_font=sans_font,
+    )
+    add_textbox(
+        slide,
+        0.82,
+        2.15,
+        8.8,
+        1.80,
+        title,
+        size_pt=36,
+        color=pal["white"],
+        bold=True,
+        font_mode="serif",
+        line_spacing=1.22,
+        serif_font=serif_font,
+        sans_font=sans_font,
+    )
+    if subtitle:
+        add_textbox(
+            slide,
+            0.82,
+            4.12,
+            8.4,
+            0.55,
+            subtitle,
+            size_pt=16.5,
+            color=pal["primary_soft"],
+            font_mode="sans",
+            sans_font=sans_font,
+        )
+    add_rule(slide, 0.82, 4.92, 2.5, h=0.036, color=pal["primary_soft"])
+    if meta_text:
+        add_textbox(
+            slide,
+            0.82,
+            5.22,
+            8.4,
+            1.15,
+            meta_text,
+            size_pt=14.0,
+            color=pal["white"],
+            font_mode="sans",
+            line_spacing=1.45,
+            sans_font=sans_font,
+        )
+
+
 def set_cell_borders(cell, top=None, bottom=None, left=None, right=None) -> None:
     """Set academic three-line table cell borders. Each spec is None or (width_pt, 'RRGGBB')."""
     tcPr = cell._tc.get_or_add_tcPr()

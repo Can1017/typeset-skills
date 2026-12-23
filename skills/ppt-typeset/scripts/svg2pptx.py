@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
@@ -90,11 +91,27 @@ def _parse_translate(transform: str) -> tuple[float, float]:
     return float(m.group(1)), float(m.group(2) or 0.0)
 
 
+def _apply_alpha(color_parent, opacity_str: Optional[str]) -> None:
+    if not opacity_str:
+        return
+    try:
+        val = float(opacity_str)
+    except ValueError:
+        return
+    if 0.0 <= val < 0.999:
+        srgb = color_parent.xpath(".//a:srgbClr")
+        if srgb:
+            alpha = OxmlElement("a:alpha")
+            alpha.set("val", str(int(round(val * 100000))))
+            srgb[0].append(alpha)
+
+
 def _apply_shape_style(shape, props: dict[str, str], scale_pt: float) -> None:
     fill = _parse_color(props.get("fill"))
     if fill is not None:
         shape.fill.solid()
         shape.fill.fore_color.rgb = fill
+        _apply_alpha(shape._element, props.get("fill-opacity") or props.get("opacity"))
     else:
         shape.fill.background()
     stroke = _parse_color(props.get("stroke"))
@@ -111,6 +128,61 @@ def _apply_shape_style(shape, props: dict[str, str], scale_pt: float) -> None:
     else:
         shape.line.fill.background()
     kit.clear_shape_shadow(shape)
+
+
+def _parse_points(pts_str: str) -> list[tuple[float, float]]:
+    nums = [float(x) for x in re.findall(r"[-+]?\d+(?:\.\d+)?", pts_str or "")]
+    return [(nums[i], nums[i + 1]) for i in range(0, len(nums) - 1, 2)]
+
+
+def _parse_straight_path(d: str) -> tuple[list[tuple[float, float]], bool]:
+    """Parse straight-segment SVG paths (M/L/H/V/Z, absolute or relative) into point lists."""
+    tokens = re.findall(r"[MmLlHhVvZz]|[-+]?\d+(?:\.\d+)?", d or "")
+    pts: list[tuple[float, float]] = []
+    closed = False
+    cmd = ""
+    cx = cy = 0.0
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t.isalpha():
+            cmd = t
+            i += 1
+            if cmd in ("Z", "z"):
+                closed = True
+            continue
+        if cmd in ("M", "L"):
+            cx, cy = float(tokens[i]), float(tokens[i + 1])
+            pts.append((cx, cy))
+            i += 2
+            if cmd == "M":
+                cmd = "L"
+        elif cmd in ("m", "l"):
+            cx += float(tokens[i])
+            cy += float(tokens[i + 1])
+            pts.append((cx, cy))
+            i += 2
+            if cmd == "m":
+                cmd = "l"
+        elif cmd == "H":
+            cx = float(tokens[i])
+            pts.append((cx, cy))
+            i += 1
+        elif cmd == "h":
+            cx += float(tokens[i])
+            pts.append((cx, cy))
+            i += 1
+        elif cmd == "V":
+            cy = float(tokens[i])
+            pts.append((cx, cy))
+            i += 1
+        elif cmd == "v":
+            cy += float(tokens[i])
+            pts.append((cx, cy))
+            i += 1
+        else:
+            break
+    return pts, closed
 
 
 def _set_arrow(connector, start: bool = False, end: bool = True) -> None:
@@ -243,6 +315,43 @@ def add_svg_diagram(
             kit.clear_shape_shadow(conn)
             created += 1
 
+        elif tag in ("polygon", "polyline", "path"):
+            if tag == "path":
+                raw_pts, closed = _parse_straight_path(props.get("d", ""))
+            else:
+                raw_pts = _parse_points(props.get("points", ""))
+                closed = tag == "polygon"
+            if len(raw_pts) < 2:
+                return
+            pts_in = [(map_x(px + cur_dx), map_y(py + cur_dy)) for px, py in raw_pts]
+            if closed and len(pts_in) >= 3:
+                fb = slide.shapes.build_freeform(Inches(pts_in[0][0]), Inches(pts_in[0][1]))
+                fb.add_line_segments([(Inches(px), Inches(py)) for px, py in pts_in[1:]], close=True)
+                sh = fb.convert_to_shape()
+                _apply_shape_style(sh, props, scale_pt)
+                created += 1
+            else:
+                stroke = _parse_color(props.get("stroke")) or kit.PALETTE_DEFAULT["slate"]
+                sw_pt = max(0.75, _num(props.get("stroke-width"), 1.6) * scale_pt)
+                for seg_idx, ((ax, ay), (bx, by)) in enumerate(zip(pts_in, pts_in[1:])):
+                    conn = slide.shapes.add_connector(
+                        MSO_CONNECTOR.STRAIGHT, Inches(ax), Inches(ay), Inches(bx), Inches(by)
+                    )
+                    conn.line.color.rgb = stroke
+                    conn.line.width = Pt(sw_pt)
+                    if props.get("stroke-dasharray") and props.get("stroke-dasharray") != "none":
+                        ln = conn._element.xpath(".//a:ln")
+                        if ln:
+                            dash = OxmlElement("a:prstDash")
+                            dash.set("val", "dash")
+                            ln[0].append(dash)
+                    if seg_idx == 0 and props.get("marker-start"):
+                        _set_arrow(conn, start=True, end=False)
+                    if seg_idx == len(pts_in) - 2 and props.get("marker-end"):
+                        _set_arrow(conn, start=False, end=True)
+                    kit.clear_shape_shadow(conn)
+                    created += 1
+
         elif tag == "text":
             tspans = [c for c in node if c.tag.split("}")[-1].lower() == "tspan"]
             if tspans:
@@ -263,9 +372,12 @@ def add_svg_diagram(
             fam = (props.get("font-family") or "").lower()
             font_mode = "serif" if "serif" in fam or "song" in fam else "sans"
             color = _parse_color(props.get("fill")) or kit.PALETTE_DEFAULT["dark"]
-            max_chars = max(len(ln) for ln in lines)
-            est_w = max(0.9, min(w, (max_chars * size_pt * 1.15) / 72.0 + 0.25))
-            est_h = max(0.32, (len(lines) * size_pt * 1.45) / 72.0 + 0.08)
+            max_units = max(
+                sum(1.05 if unicodedata.east_asian_width(ch) in "WF" else 0.58 for ch in ln)
+                for ln in lines
+            )
+            est_w = max(0.85, min(w, (max_units * size_pt) / 72.0 + 0.28))
+            est_h = max(0.30, (len(lines) * size_pt * 1.42) / 72.0 + 0.08)
             tx_in = map_x(_num(props.get("x")) + cur_dx)
             ty_in = map_y(_num(props.get("y")) + cur_dy)
             if align == PP_ALIGN.CENTER:
@@ -274,8 +386,11 @@ def add_svg_diagram(
                 box_x = tx_in - est_w
             else:
                 box_x = tx_in
-            # SVG y is baseline; shift up roughly 0.85 * line height for textbox top
-            box_y = ty_in - (size_pt * 0.95) / 72.0
+            dom_base = (props.get("dominant-baseline") or "").strip().lower()
+            if dom_base in ("middle", "central"):
+                box_y = ty_in - est_h / 2.0
+            else:
+                box_y = ty_in - (size_pt * 0.95) / 72.0
             kit.add_textbox(
                 slide,
                 box_x,
