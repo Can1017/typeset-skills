@@ -141,6 +141,7 @@ def audit_pptx(
     forbid_fonts: set[str],
     max_chars_per_slide: int = 340,
     require_notes: bool = True,
+    template_path: Path | None = None,
 ) -> dict:
     issues: list[dict] = []
     slides_summary: list[dict] = []
@@ -375,6 +376,45 @@ def audit_pptx(
                         }
                     )
 
+    if template_path and template_path.is_file():
+        from example_slides import candidates
+
+        with zipfile.ZipFile(template_path) as tz:
+            t_wh, t_pages = index(tz, allow_empty=True)
+            t_inv = candidates(tz, t_pages, t_wh)
+        has_cover_art = any(r.get("cover_suggested") for rows in t_inv.values() for r in rows)
+        has_edge_art = any(r.get("suggested") for rows in t_inv.values() for r in rows)
+        if has_cover_art or has_edge_art:
+            slide1_items = style["slides"].get("1", [])
+            has_art_s1 = any(
+                re.fullmatch(r"Template art \d+", obj["name"]) or obj["kind"] == "pic"
+                for obj in slide1_items
+            )
+            if has_cover_art and not has_art_s1:
+                issues.append(
+                    {
+                        "slide": 1,
+                        "severity": "warning",
+                        "code": "MISSING_TEMPLATE_ART",
+                        "message": "Template sample slide 1 contains cover/brand artwork not present on slide 1.",
+                    }
+                )
+            elif has_edge_art and len(pages) >= 2:
+                has_edge_any = any(
+                    re.fullmatch(r"Template art \d+", obj["name"])
+                    for idx_k in range(2, len(pages) + 1)
+                    for obj in style["slides"].get(str(idx_k), [])
+                )
+                if not has_edge_any:
+                    issues.append(
+                        {
+                            "slide": 2,
+                            "severity": "warning",
+                            "code": "MISSING_TEMPLATE_ART",
+                            "message": "Template contains recurring edge branding artwork absent from content slides.",
+                        }
+                    )
+
     errors = [i for i in issues if i["severity"] == "error"]
     warnings = [i for i in issues if i["severity"] == "warning"]
     return {
@@ -400,6 +440,12 @@ def main() -> int:
         "--max-chars", type=int, default=340, help="Warn if a slide exceeds this many visible chars"
     )
     ap.add_argument("--no-notes-check", action="store_true", help="Skip speaker notes check")
+    ap.add_argument(
+        "--template",
+        type=Path,
+        default=None,
+        help="Optional source template to verify branding/cover artwork preservation",
+    )
     ap.add_argument("--delivery", action="store_true", help="Fail on errors and review warnings")
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if any error is found")
     ap.add_argument("--report", type=Path, default=None, help="Optional JSON report path")
@@ -411,7 +457,9 @@ def main() -> int:
 
     forbid = {f.strip() for f in args.forbid_fonts.split(",") if f.strip()}
     try:
-        rep = audit_pptx(args.pptx, forbid, args.max_chars, not args.no_notes_check)
+        rep = audit_pptx(
+            args.pptx, forbid, args.max_chars, not args.no_notes_check, template_path=args.template
+        )
         if args.report:
             write_json(args.report, rep, args.pptx)
     except (ValueError, KeyError, OSError, ET.ParseError, zipfile.BadZipFile) as exc:

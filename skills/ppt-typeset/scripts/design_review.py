@@ -83,8 +83,26 @@ def overview(rows):
         streak = streak + 1 if name == previous else 1
         longest = max(longest, streak)
         previous = name
+    review = ["REPEATED_LAYOUT"] if longest >= 4 else []
+    lefts = [
+        r["design"]["left_edge_pct"]
+        for r in rows
+        if r.get("design") and r["design"].get("left_edge_pct") is not None
+    ]
+    left_spread = round(max(lefts) - min(lefts), 1) if len(lefts) >= 3 else 0.0
+    if left_spread >= 14.0:
+        review.append("INCONSISTENT_MARGINS")
+    overlap_slides = [
+        r["slide"]
+        for r in rows
+        if r.get("design") and "RENDERED_TEXT_OVERLAP" in r["design"].get("review", [])
+    ]
+    if overlap_slides:
+        review.append("RENDERED_TEXT_OVERLAP")
     return dict(
         distinct_layouts=len(set(signatures)),
         longest_repeat=longest,
-        review=["REPEATED_LAYOUT"] if longest >= 4 else [],
+        left_edge_spread_pct=left_spread,
+        overlap_slides=overlap_slides,
+        review=review,
     )

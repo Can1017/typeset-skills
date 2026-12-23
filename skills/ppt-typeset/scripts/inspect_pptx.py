@@ -201,22 +201,108 @@ def font_substitution_warnings(declared: set[str], rendered: list[str], slide_nu
     return hits
 
 
+_CLOSING_CJK_PUNCT = set("，。！？；：、）】》」』”’")
+_OPENING_CJK_PUNCT = set("（【《「『“‘")
+_SPLIT_UNIT_HEAD_RE = re.compile(
+    r"^(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
+    r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?=$|[\s，。！？；：、）】》」』”’.,;:])"
+)
+
+
 def cjk_line_punct_warnings(page, slide_num: int) -> list[dict]:
-    """Detect rendered lines starting with CJK closing punctuation or ending with opening punctuation."""
+    """Detect rendered lines starting with CJK closing punctuation (even standalone) or ending with opening punctuation."""
     hits = []
     blocks = page.get_text("dict").get("blocks", [])
     for block in blocks:
-        for line in block.get("lines", []):
+        block_lines = block.get("lines", [])
+        for idx, line in enumerate(block_lines):
             spans = line.get("spans", [])
             if not spans:
                 continue
             text = "".join(s.get("text", "") for s in spans).strip()
-            if len(text) < 2 or not re.search(r"[\u3400-\u9fff]", text):
+            if not text:
                 continue
             if any(re.search(r"math|mono|courier|menlo|consolas", s.get("font", ""), re.I) for s in spans):
                 continue
-            if text[0] in "，。！？；：、）】》」』”’" or text[-1] in "（【《「『“‘":
+            starts_closing = text[0] in _CLOSING_CJK_PUNCT
+            ends_opening = text[-1] in _OPENING_CJK_PUNCT and (
+                idx + 1 < len(block_lines) or re.search(r"[\u3400-\u9fff]", text)
+            )
+            if starts_closing or ends_opening:
                 hits.append(dict(slide=slide_num, code="CJK_LINE_PUNCT", sample=text[:24]))
+    return hits
+
+
+def split_unit_warnings(page, slide_num: int) -> list[dict]:
+    """Detect numbers separated across line breaks from their following short unit or date char."""
+    hits = []
+    blocks = page.get_text("dict").get("blocks", [])
+    for block in blocks:
+        lines = block.get("lines", [])
+        for a, b in zip(lines, lines[1:]):
+            if any(
+                re.search(r"math|mono|courier|menlo|consolas", s.get("font", ""), re.I)
+                for s in a.get("spans", []) + b.get("spans", [])
+            ):
+                continue
+            ta = "".join(s.get("text", "") for s in a.get("spans", [])).strip()
+            tb = "".join(s.get("text", "") for s in b.get("spans", [])).strip()
+            if not ta or not tb:
+                continue
+            if re.search(r"\d$", ta) and _SPLIT_UNIT_HEAD_RE.match(tb):
+                hits.append(
+                    dict(
+                        slide=slide_num,
+                        code="SPLIT_NUMBER_UNIT",
+                        sample=f"{ta[-10:]} / {tb[:10]}",
+                    )
+                )
+    return hits
+
+
+def rendered_overlap_warnings(page, slide_num: int) -> list[dict]:
+    """Detect actual glyph bounding-box collisions between distinct rendered text lines."""
+    hits = []
+    items = []
+    blocks = page.get_text("dict").get("blocks", [])
+    for b_idx, block in enumerate(blocks):
+        for line in block.get("lines", []):
+            spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            if not spans:
+                continue
+            text = "".join(s["text"] for s in spans).strip()
+            if len(text) < 2:
+                continue
+            max_sz = max(s.get("size", 0) for s in spans)
+            if max_sz < 8:
+                continue
+            x0, y0, x1, y1 = line["bbox"]
+            if x1 - x0 < 6 or y1 - y0 < 6:
+                continue
+            items.append((b_idx, x0, y0, x1, y1, text))
+    reported = set()
+    for i in range(len(items)):
+        bi, ax0, ay0, ax1, ay1, ta = items[i]
+        ha = ay1 - ay0
+        for j in range(i + 1, len(items)):
+            bj, bx0, by0, bx1, by1, tb = items[j]
+            hb = by1 - by0
+            ix = min(ax1, bx1) - max(ax0, bx0)
+            iy = min(ay1, by1) - max(ay0, by0)
+            min_h = min(ha, hb)
+            # Tight cross-block collisions (or severe same-block overlaps > 55%)
+            thresh = 0.32 if bi != bj else 0.58
+            if ix > 8.0 and iy > min_h * thresh:
+                key = (ta[:16], tb[:16])
+                if key not in reported:
+                    reported.add(key)
+                    hits.append(
+                        dict(
+                            slide=slide_num,
+                            code="RENDERED_TEXT_OVERLAP",
+                            sample=f"{ta[:18]} × {tb[:18]}",
+                        )
+                    )
     return hits
 
 
@@ -277,6 +363,11 @@ def render_pdf_previews(pdf_path, out_dir, dpi=110, make_sheet=True, cols=0, *, 
             if re.search(cjk, expected.get(num, "")) and not re.search(cjk, page.get_text()):
                 issue("NO_CJK_TEXT")
             summary["warnings"].extend(cjk_line_punct_warnings(page, num))
+            summary["warnings"].extend(split_unit_warnings(page, num))
+            overlaps = rendered_overlap_warnings(page, num)
+            summary["warnings"].extend(overlaps)
+            if overlaps and "RENDERED_TEXT_OVERLAP" not in summary["pages_detail"][-1]["design"]["review"]:
+                summary["pages_detail"][-1]["design"]["review"].append("RENDERED_TEXT_OVERLAP")
             summary["warnings"].extend(
                 font_substitution_warnings(declared_fonts.get(num, set()), fonts, num)
             )

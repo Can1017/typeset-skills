@@ -398,6 +398,7 @@ def revise(
     images=None,
     notes=None,
     objects=None,
+    strict_impact=False,
 ):
     guard(output, ".pptx", source, plan, fresh=True)
     if source.suffix.lower() != ".pptx":
@@ -459,13 +460,76 @@ def revise(
 
         if objects:
             import native_edit
+            from chart_review import read_chart
 
             inbound = native_edit.counts(z)
+            data_changes: list[dict] = []
+            edited_ids_by_slide: dict[int, set[int]] = {}
             for number, operations in objects.items():
                 n = int(number)
                 if n in changed_any:
                     raise ValueError("Do not combine slide-wide text and object edits on the same slide")
                 part, root = _get_slide(n)
+                s_edited = edited_ids_by_slide.setdefault(n, set())
+                rels = relationships(z, part)
+                for op in operations:
+                    if isinstance(op, dict) and "id" in op:
+                        s_edited.add(op["id"])
+                    if isinstance(op, dict) and {"id", "series", "expected", "values"} <= set(op):
+                        shape = native_edit.locate(root, op["id"])
+                        c_el = shape.find(".//" + native_edit.C + "chart")
+                        if c_el is not None:
+                            rid = c_el.get(native_edit.RID)
+                            kind, cpath = rels.get(rid, ("", None))
+                            if kind == "chart" and cpath:
+                                info = read_chart(z, cpath)
+                                s_idx = op["series"] - 1
+                                if 0 <= s_idx < len(info["series"]):
+                                    pts = info["series"][s_idx]["points"]
+                                    old_vals = op["expected"]
+                                    new_vals = op["values"]
+                                    valid_nums = (
+                                        isinstance(old_vals, list)
+                                        and isinstance(new_vals, list)
+                                        and len(old_vals) == len(new_vals)
+                                        and all(
+                                            type(v) in (int, float) for v in (*old_vals, *new_vals)
+                                        )
+                                    )
+                                    if valid_nums:
+                                        old_sum = sum(old_vals) if len(old_vals) > 1 else None
+                                        new_sum = sum(new_vals) if len(new_vals) > 1 else None
+                                        for idx_pt, (ov, nv) in enumerate(zip(old_vals, new_vals)):
+                                            if ov != nv:
+                                                cat = pts[idx_pt][0] if idx_pt < len(pts) else ""
+                                                others = [
+                                                    (pts[j][0], new_vals[j])
+                                                    for j in range(len(new_vals))
+                                                    if j != idx_pt and j < len(pts)
+                                                ]
+                                                data_changes.append(
+                                                    {
+                                                        "slide": n,
+                                                        "source_kind": "chart",
+                                                        "category": cat,
+                                                        "old": ov,
+                                                        "new": nv,
+                                                        "old_sum": old_sum,
+                                                        "new_sum": new_sum,
+                                                        "other_points": others,
+                                                    }
+                                                )
+                    elif isinstance(op, dict) and {"id", "cell", "old", "new"} <= set(op):
+                        if op["old"] != op["new"]:
+                            data_changes.append(
+                                {
+                                    "slide": n,
+                                    "source_kind": "table",
+                                    "category": "",
+                                    "old": op["old"],
+                                    "new": op["new"],
+                                }
+                            )
                 if not native_edit.apply(z, part, root, operations, updates, inbound, replace):
                     # Only chart parts changed. Preserve slide XML byte-for-byte.
                     slide_roots.pop(n)
@@ -561,6 +625,24 @@ def revise(
                     raise ValueError(
                         f"Review table and chart data on edited slide: {sorted(new_issues)[0]}"
                     )
+            impact_review: list[dict] = []
+            if objects and data_changes:
+                from data_impact import scan_change_impact
+
+                with ZipFile(temp) as res_z:
+                    impact_review = scan_change_impact(
+                        res_z,
+                        pages,
+                        data_changes,
+                        edited_ids_by_slide,
+                        {int(k) for k in (notes or {}).keys()},
+                    )
+            if impact_review:
+                for hit in impact_review:
+                    print(
+                        f"  [IMPACT] Slide {hit['slide']:2d} ({hit['location']} · {hit['kind']}): "
+                        f"found {hit['found']!r} — {hit['reason']}"
+                    )
             summary = dict(
                 changed=changed,
                 visual_changed=sorted(changed_visual),
@@ -571,8 +653,14 @@ def revise(
                 images=images or {},
                 notes_slides=sorted(int(k) for k in (notes or {}).keys()),
                 changed_parts=sorted(set(updates) | set(additions) | removed),
+                impact_review=impact_review,
                 visual=False,
             )
+            if strict_impact and impact_review:
+                write_json(report, summary, source, plan)
+                raise ValueError(
+                    f"Found {len(impact_review)} potentially stale linked value(s); review {report}"
+                )
             if visual:
                 folder = output.with_suffix(".comparison")
                 folder.mkdir()
@@ -606,6 +694,11 @@ def main():
     ap.add_argument("--keep", default="", help="Additional explicit locks, e.g. 1,3-4")
     ap.add_argument("--engine", choices=["auto", "powerpoint", "libreoffice"], default="auto")
     ap.add_argument("--no-render", action="store_true", help="Structural check only")
+    ap.add_argument(
+        "--strict-impact",
+        action="store_true",
+        help="Fail if linked KPIs, derived numbers, or notes appear stale after data edits",
+    )
     ap.add_argument("-o", "--output", type=Path, required=True)
     args = ap.parse_args()
     try:
@@ -626,6 +719,7 @@ def main():
                 else None,
                 images=images,
                 notes=notes,
+                strict_impact=args.strict_impact,
             )
         )
     except (OSError, ValueError, RuntimeError, KeyError) as exc:

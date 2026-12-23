@@ -176,7 +176,10 @@ def reviews(root):
     run(EX / "practice_exam.md", "-o", root / "exam", "--balance")
     with pymupdf.open(root / "exam.pdf") as d:
         assert len(d) >= 2 and "参考答案" not in d[0].get_text()
-    run(EX / "lesson.md", "--template", EX / "seminar.json", "--balance", ok=False)
+    run(EX / "lesson.md", "--template", EX / "seminar.json", "--balance", "-o", root / "tpl_bal")
+    assert (root / "tpl_bal.pdf").is_file()
+    run(EX / "lesson.md", "--format", "docx", "--balance", "-o", root / "no_pdf_bal", ok=False)
+    run(EX / "lesson.md", "--balance", "--target-pages", "0", "-o", root / "bad_tp", ok=False)
     if shutil.which("soffice") or shutil.which("libreoffice"):
         run(
             EX / "academic_report.md",

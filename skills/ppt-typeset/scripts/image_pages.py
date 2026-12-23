@@ -86,6 +86,7 @@ def compose(prs, s, item, role, accent, wrap_prose):
         and not item.get("external_template")
         and role in ("cover", "closing")
         and not item.get("ink")
+        and not any(k in item for k in ("diagram", "chart", "table", "code", "figure", "gallery"))
     ):
         background = s.background.fill
         background.solid()
@@ -104,7 +105,23 @@ def compose(prs, s, item, role, accent, wrap_prose):
         and not item.get("highlight")
     ):
         top = H * 0.30 if role == "cover" else H * 0.235
-    x, y, w, h = item.get("region", (0.055 * W, top, 0.89 * W, H - top - 0.46))
+    default_x = 0.055 * W
+    default_w = 0.89 * W
+    if item.get("kept_art") and "region" not in item:
+        # Clear any tall vertical edge bars or top-left badges inherited from template art
+        for sh in s.shapes:
+            if not sh.name.startswith("Template art "):
+                continue
+            if any(v is None for v in (sh.left, sh.top, sh.width, sh.height)):
+                continue
+            ax, ay = sh.left / 914400, sh.top / 914400
+            aw, ah = sh.width / 914400, sh.height / 914400
+            if ax < 0.25 and aw < W * 0.22 and ah > H * 0.45:
+                safe_x = ax + aw + 0.36
+                if safe_x > default_x:
+                    default_w -= safe_x - default_x
+                    default_x = safe_x
+    x, y, w, h = item.get("region", (default_x, top, default_w, H - top - 0.46))
     if x < 0 or y < 0 or w < 3 or h < 2.5 or x + w > W + 0.001 or y + h > H + 0.001:
         raise ValueError("Content region must be on-slide, in inches, and large enough for the content")
 
@@ -142,10 +159,12 @@ def compose(prs, s, item, role, accent, wrap_prose):
 
     head_h = 0.78 * scale
     head_w = w
+    hx = x
     if item.get("kept_art") and "region" not in item:
-        # Reserve the upper corners for the identity and the page mark.
+        # Reserve the upper corners for the identity and the page mark without double-indenting
         head_w = 0.77 * w
-    hx = x + 0.04 * w if item.get("kept_art") and "region" not in item else x
+        if x <= 0.08 * W:
+            hx = x + 0.04 * w
     size = min((39 if role == "cover" else 30) * scale, head_w * 68 / max(units(item["title"]), 1))
     if size < 16:
         raise ValueError("Shorten the title or select a wider title area")
@@ -175,7 +194,17 @@ def compose(prs, s, item, role, accent, wrap_prose):
     h = bottom - y
     if "indicators" in item:
         layout = item.get("indicator_layout", "auto")
-        automatic = (
+        has_chart_or_tbl = "chart" in item or "table" in item
+        auto_hero = (
+            has_chart_or_tbl
+            and len(item["indicators"]) >= 2
+            and w >= 8.5
+            and h >= 3.4
+            and item.get("mode", "talk") != "reading"
+            and item.get("visual", "auto") in ("auto", "top")
+            and bool(item.get("emphasize"))
+        )
+        automatic_rail = (
             vivid
             and "chart" in item
             and w >= 10
@@ -183,7 +212,16 @@ def compose(prs, s, item, role, accent, wrap_prose):
             and len(item["indicators"]) <= 3
             and item.get("visual", "auto") in ("auto", "top")
         )
-        if layout == "rail" or (layout == "auto" and automatic):
+        if layout == "hero" or (layout == "auto" and auto_hero):
+            used = data_layout.metric_hero(s, item, (x, y, w, h), ink, accent, units)
+            if has_chart_or_tbl or any(k in item for k in ("figure", "gallery", "code", "diagram")):
+                x += used
+                w -= used
+            else:
+                y += used
+                h -= used
+            item["indicator_layout"] = "hero"
+        elif layout == "rail" or (layout == "auto" and automatic_rail):
             used = data_layout.metric_rail(s, item, (x, y, w, h), ink, accent, units)
             x += used
             w -= used
@@ -199,7 +237,11 @@ def compose(prs, s, item, role, accent, wrap_prose):
         visual = (
             "compare"
             if len(pictures) > 1
-            else ("top" if "indicators" in item and not pictures else "left")
+            else (
+                "top"
+                if ("diagram" in item or ("indicators" in item and not pictures))
+                else "left"
+            )
         )
     if len(pictures) < 2 and visual == "compare":
         raise ValueError("Compare requires two or three pictures")
@@ -212,13 +254,13 @@ def compose(prs, s, item, role, accent, wrap_prose):
         lines = [v + "　" + k for v, k in item["metrics"]] + lines
     highlight = item.get("highlight")
     font = 18 if scale >= 0.94 else 15
-    if not pictures and not any(k in item for k in ("table", "chart", "code")):
+    if not pictures and not any(k in item for k in ("table", "chart", "code", "diagram")):
         font = 20 if scale >= 0.94 else 17
 
     def height(width):
         return sum(max(1, ceil(units(t) * font / (width * 68))) * font * 1.25 / 72 + 0.05 for t in lines)
 
-    has_media = bool(pictures or any(k in item for k in ("chart", "table", "code")))
+    has_media = bool(pictures or any(k in item for k in ("chart", "table", "code", "diagram")))
     if not has_media:
         tx, ty, tw, th = x, y, w, h
         if role == "cover" and not item.get("external_template") and not highlight:
@@ -228,10 +270,10 @@ def compose(prs, s, item, role, accent, wrap_prose):
         if th > h * 0.5:
             raise ValueError("Shorten the on-slide text above or below the pictures")
         tx, ty, tw = x, bottom - th, w
-        if visual == "compare":
+        if visual == "compare" or "diagram" in item:
             ty = y
-            y += th + 0.12
-        h -= th + 0.12
+            y += th + 0.16
+        h -= th + 0.16
     elif lines or highlight:
         gap = w * 0.045
         tw = w * (0.325 if vivid and highlight else 0.35 if highlight else 0.4)

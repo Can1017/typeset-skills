@@ -1209,3 +1209,31 @@ def configure_matplotlib_cjk(sans_font: str = DEFAULT_SANS, serif_font: str = DE
         }
     )
     return plt, fm
+
+
+def add_flow_diagram(slide, x: float, y: float, w: float, h: float, nodes: Sequence[dict], *, palette: Optional[dict] = None) -> None:
+    """Add a native editable horizontal/serpentine workflow diagram."""
+    from diagrams import render_flow
+
+    render_flow(slide, {"kind": "flow", "nodes": list(nodes)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+
+
+def add_timeline_diagram(slide, x: float, y: float, w: float, h: float, events: Sequence[dict], *, palette: Optional[dict] = None) -> None:
+    """Add a native editable horizontal milestone timeline."""
+    from diagrams import render_timeline
+
+    render_timeline(slide, {"kind": "timeline", "events": list(events)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+
+
+def add_layers_diagram(slide, x: float, y: float, w: float, h: float, layers: Sequence[dict], *, palette: Optional[dict] = None) -> None:
+    """Add a native editable stacked system architecture diagram."""
+    from diagrams import render_layers
+
+    render_layers(slide, {"kind": "layers", "layers": list(layers)}, (x, y, w, h), palette or PALETTE_DEFAULT)
+
+
+def add_compare_diagram(slide, x: float, y: float, w: float, h: float, columns: Sequence[dict], *, palette: Optional[dict] = None) -> None:
+    """Add a native editable multi-column comparison diagram."""
+    from diagrams import render_compare
+
+    render_compare(slide, {"kind": "compare", "columns": list(columns)}, (x, y, w, h), palette or PALETTE_DEFAULT)

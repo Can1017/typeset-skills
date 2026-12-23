@@ -23,7 +23,7 @@ from pptx.util import Inches
 
 ROOT = Path(__file__).resolve().parents[1]
 EX = ROOT / "skills/doc-typeset/examples"
-SUITE = 2
+SUITE = 3
 
 
 def measure(repo, folder, external):
@@ -210,6 +210,153 @@ def measure(repo, folder, external):
         folder / "zero.docx",
         "-o",
         folder / "zero-out.docx",
+    )
+
+    # Suite 3 additions: data impact scan, indicator mismatch, auto template art, rendered QA, hero/diagrams, unit binding, template balance
+    import pymupdf
+    from inspect_pptx import render_pdf_previews
+    from pdf_audit import audit as audit_pdf
+    from revise import revise as revise_pptx
+    from story import configure as configure_slides
+
+    # 1. Data change-impact scan & indicator-chart mismatch
+    seats_md = put(
+        "seats.md",
+        "# 座位统计\n共 180 个座位。\n\n| 日期 | 人数 |\n|---|---|\n| 周一 | 110 |\n| 周二 | 128 |\n",
+    )
+    s_entries = drafts(seats_md)
+    configure_slides(
+        s_entries,
+        {
+            "1": {
+                "chart": "column",
+                "emphasize": "周二",
+                "indicators": [
+                    {"value": "128 人", "label": "周二到场", "detail": "总座 180"},
+                    {"value": "71.1%", "label": "上座率"},
+                    {"value": "52 个", "label": "空位"},
+                ],
+                "notes": "建议 30 秒。周二 128 人，占比 71.1%，空位 52 个。",
+            }
+        },
+    )
+    seats_pptx = folder / "seats.pptx"
+    build(s_entries, seats_pptx, source=seats_md, tone="vivid")
+    cid = next(sh.shape_id for sh in Presentation(seats_pptx).slides[0].shapes if sh.has_chart)
+    seats_edited = folder / "seats_edited.pptx"
+    rev_sum = revise_pptx(
+        seats_pptx,
+        seats_edited,
+        objects={"1": [{"id": cid, "series": 1, "expected": [110, 128], "values": [110, 126]}]},
+        visual=False,
+    )
+    imp_kinds = {h["kind"] for h in rev_sum.get("impact_review", [])}
+    scores["slides/impact-scan"] = {
+        "direct_old_value",
+        "derived_percentage",
+        "derived_complement",
+    } <= imp_kinds and any(h["location"] == "notes" for h in rev_sum.get("impact_review", []))
+    scores["slides/indicator-mismatch"] = "CHART_INDICATOR_MISMATCH" in {
+        i["code"] for i in audit_pptx(seats_edited, set())["issues"]
+    }
+
+    # 2. Smart template auto-art preservation & missing-art audit
+    tpl_prs = Presentation()
+    s1 = tpl_prs.slides.add_slide(tpl_prs.slide_layouts[0])
+    s1.shapes.add_picture(str(folder / "blue.png"), 0, 0, width=tpl_prs.slide_width, height=tpl_prs.slide_height)
+    for _ in range(2):
+        sc = tpl_prs.slides.add_slide(tpl_prs.slide_layouts[1])
+        sc.shapes.add_picture(str(folder / "green.png"), Inches(8.5), Inches(0.15), width=Inches(1.0))
+    tpl_file = folder / "branded_tpl.pptx"
+    tpl_prs.save(tpl_file)
+    brief_md = put("branded.md", "# 汇报题目\n副标题。\n# 核心结论\n结论摘要。\n")
+    auto_branded = folder / "auto_branded.pptx"
+    build(drafts(brief_md), auto_branded, source=brief_md, template=tpl_file)
+    none_branded = folder / "none_branded.pptx"
+    build(drafts(brief_md), none_branded, source=brief_md, template=tpl_file, example="none")
+    scores["slides/template-auto-art"] = (
+        not check(auto_branded)
+        and any(sh.name.startswith("Template art ") for sh in Presentation(auto_branded).slides[0].shapes)
+        and "MISSING_TEMPLATE_ART"
+        in {i["code"] for i in audit_pptx(none_branded, set(), template_path=tpl_file)["issues"]}
+    )
+
+    # 3. Rendered QA catches standalone '？', split '10 / m', and text overlap
+    qa_doc = pymupdf.open()
+    qpage = qa_doc.new_page(width=960, height=540)
+    qpage.insert_text((80, 120), "这是一个问题吗", fontsize=18, fontname="china-ss")
+    qpage.insert_text((80, 144), "？", fontsize=18, fontname="china-ss")
+    qpage.insert_text((80, 210), "高度达到 10", fontsize=18, fontname="china-ss")
+    qpage.insert_text((80, 234), "m 且稳定", fontsize=18, fontname="china-ss")
+    qpage.insert_text((440, 120), "标题发生碰撞", fontsize=22, fontname="china-ss")
+    qpage.insert_text((444, 125), "正文覆盖在标题上", fontsize=18, fontname="china-ss")
+    qa_pdf = folder / "qa_check.pdf"
+    qa_doc.save(qa_pdf)
+    qa_doc.close()
+    qrep = render_pdf_previews(qa_pdf, folder / "qa_out", make_sheet=False)
+    qcodes = {w["code"] for w in qrep["warnings"]}
+    scores["slides/rendered-qa-gaps"] = {
+        "CJK_LINE_PUNCT",
+        "SPLIT_NUMBER_UNIT",
+        "RENDERED_TEXT_OVERLAP",
+    } <= qcodes
+
+    # 4. Hero KPI + 4 native editable diagrams package validation
+    diag_md = put(
+        "diag.md",
+        "# 焦点指标\n说明。\n\n| 组别 | 航程 |\n|---|---|\n| A | 100 |\n| B | 266 |\n"
+        "# 流程\n步骤。\n# 演进\n节点。\n# 架构\n分层。\n# 对比\n维度。\n",
+    )
+    d_entries = drafts(diag_md)
+    configure_slides(
+        d_entries,
+        {
+            "1": {
+                "chart": "bar",
+                "emphasize": "B",
+                "indicator_layout": "hero",
+                "indicators": [{"value": "266 米", "label": "B 组"}, {"value": "100 米", "label": "A 组"}],
+            },
+            "2": {"diagram": {"kind": "flow", "nodes": [{"title": "输入"}, {"title": "计算", "highlight": True}, {"title": "输出"}]}},
+            "3": {"diagram": {"kind": "timeline", "events": [{"date": "2024", "title": "基线"}, {"date": "2026", "title": "升级"}]}},
+            "4": {"diagram": {"kind": "layers", "layers": [{"name": "接口层", "items": ["CLI", "Plan"]}, {"name": "引擎层", "items": ["布局", "校验"]}]}},
+            "5": {"diagram": {"kind": "compare", "columns": [{"title": "旧版", "points": ["无扫描"]}, {"title": "新版", "highlight": True, "points": ["自动扫描"]}]}},
+        },
+    )
+    diag_pptx = folder / "diag.pptx"
+    d_plan = build(d_entries, diag_pptx, source=diag_md, tone="vivid", auto_fit=True)
+    scores["slides/hero-and-diagrams"] = (
+        d_plan[0]["indicator_layout"] == "hero"
+        and not check(diag_pptx)
+        and audit_pptx(diag_pptx, set())["errors"] == 0
+    )
+
+    # 5. Doc unit binding & PDF audit for standalone '？' and split '10 / m'
+    doc_qa = audit_pdf(qa_pdf, zh_lines=True)["pages"][0]["warnings"]
+    unit_md = put("unit_doc.md", "---\ntitle: 单位测试\n---\n\n实测 10 m 与 21.8 s。\n")
+    unit_ok = not run("unit_doc.log", d / "scripts/build_doc.py", unit_md, "--format", "docx", "-o", folder / "unit_doc.docx")
+    unit_txt = "\n".join(p.text for p in Document(folder / "unit_doc.docx").paragraphs) if unit_ok else ""
+    scores["word/unit-binding-and-audit"] = (
+        unit_ok
+        and "10\u00A0m" in unit_txt
+        and any("行首行尾标点" in w for w in doc_qa)
+        and any("数字与单位跨行" in w for w in doc_qa)
+    )
+
+    # 6. Doc bounded template balance
+    scores["word/template-balance"] = not run(
+        "tpl_bal.log",
+        d / "scripts/build_doc.py",
+        EX / "lesson.md",
+        "--template",
+        EX / "seminar.json",
+        "--format",
+        "pdf",
+        "--balance",
+        "--target-pages",
+        "1",
+        "-o",
+        folder / "tpl_bal.pdf",
     )
     return scores
 

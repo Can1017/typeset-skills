@@ -37,6 +37,7 @@ def configure(entries, plan):
         item = entries[int(num) - 1]
         if set(options) - {
             "chart",
+            "diagram",
             "section",
             "role",
             "notes",
@@ -59,6 +60,12 @@ def configure(entries, plan):
         }:
             raise ValueError("Unknown slide option")
         for key, value in options.items():
+            if key == "diagram":
+                from diagrams import validate_diagram
+
+                validate_diagram(value)
+                item["diagram"] = value
+                continue
             if key in ("primary", "indicators"):
                 item[key] = value
                 continue

@@ -171,3 +171,79 @@ def check_tables(items, issue):
                         )
                 except InvalidOperation:
                     continue
+    check_indicator_chart_consistency(items, issue)
+
+
+def _extract_leading_number(text: str):
+    m = re.match(
+        r"^\s*([-+]?\d+(?:,\d{3})*(?:\.\d+)?)\s*([a-zA-Z%‰\u3400-\u9fff]*)",
+        normal(text),
+    )
+    if not m:
+        return None, ""
+    try:
+        return Decimal(m.group(1).replace(",", "")), m.group(2)
+    except InvalidOperation:
+        return None, ""
+
+
+def check_indicator_chart_consistency(items, issue):
+    """Flag same-slide KPI indicators whose labeled category conflicts with a native chart."""
+    charts = [obj["chart"] for obj in items if obj.get("chart")]
+    if not charts:
+        return
+    # Group Indicator <n> value / label / detail shapes (and Metric + Caption pairs)
+    groups: dict[str, dict[str, str]] = {}
+    for obj in items:
+        name = obj.get("name", "")
+        text = (obj.get("text") or "").strip()
+        if not text:
+            continue
+        m = re.fullmatch(r"Indicator (\d+) (value|label|detail)", name)
+        if m:
+            groups.setdefault(f"ind_{m.group(1)}", {})[m.group(2)] = text
+        elif name == "Metric":
+            groups.setdefault("highlight", {})["value"] = text
+        elif name == "Caption":
+            groups.setdefault("highlight", {})["label"] = text
+    if not groups:
+        return
+
+    for gid, parts in groups.items():
+        val_txt = parts.get("value", "")
+        label_txt = normal(parts.get("label", "") + " " + parts.get("detail", ""))
+        if not val_txt or not label_txt:
+            continue
+        num, raw_unit = _extract_leading_number(val_txt)
+        if num is None or raw_unit in ("%", "‰"):
+            continue
+        # Skip indicators explicitly describing differences, totals, ratios, or counts
+        if re.search(r"差|合计|总计|平均|占比|比例|余|空位|total|sum|avg|diff|gap", label_txt):
+            continue
+        ind_unit = unit(val_txt) or unit(parts.get("label", ""))
+        for chart in charts:
+            if len(chart.get("series", [])) != 1:
+                continue
+            series = chart["series"][0]
+            chart_unit = unit(series.get("label", "")) or unit(chart.get("title", ""))
+            if ind_unit and chart_unit and ind_unit != chart_unit:
+                continue
+            pts = [(cat, val) for cat, val in series.get("points", []) if cat and val]
+            matched = [
+                (cat, val)
+                for cat, val in pts
+                if normal(cat) and len(normal(cat)) >= 1 and normal(cat) in label_txt
+            ]
+            # Only compare when exactly one category matches unambiguously
+            if len(matched) != 1:
+                continue
+            cat, cval_raw = matched[0]
+            try:
+                cval = Decimal(str(cval_raw))
+            except InvalidOperation:
+                continue
+            if num != cval and abs(num - cval) >= Decimal("0.5").scaleb(num.as_tuple().exponent):
+                issue(
+                    "CHART_INDICATOR_MISMATCH",
+                    f"{parts.get('label', gid)} · {cat}: indicator {val_txt}, chart {cval_raw}",
+                )

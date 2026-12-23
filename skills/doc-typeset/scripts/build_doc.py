@@ -1064,9 +1064,10 @@ def build_pdf(
         # Set explicit font edges so baseline distances do not depend on cap height.
         text_edges = "top-edge: 0.8em, bottom-edge: -0.2em,"
         leading = f"{max(0, height-size):.3f}pt"
+    tpl_gap_scale = (0.85 if compact == "gentle" else (0.72 if compact else 1.0)) if profile else 1.0
     if "before" in body_style or "after" in body_style:
-        space = max(body_style.get("before", 0),body_style.get("after", 0))
-        par_spacing = f"({leading} + {space}pt)"
+        space = max(body_style.get("before", 0),body_style.get("after", 0)) * tpl_gap_scale
+        par_spacing = f"({leading} + {space:.2f}pt)"
     if "indent" in body_style:
         first_indent = str(body_style["indent"])+"pt"
     justify = "true" if body_style.get("align","both")=="both" else "false"
@@ -1403,6 +1404,19 @@ def build_pdf(
     source_color='rgb("#465666")' if eff_theme!="black" else 'black'
     quote_fill="none" if eff_callout_style=="plain" else 'rgb("#F7F5F0")'
     quote_ink="black" if eff_callout_style=="plain" else 'rgb("#2C313A")'
+    # Keep number + short unit / date tokens indivisible in Typst without mutating extracted text
+    unit_keep_rule = (
+        r'#show regex("\d+(?:\.\d+)?[ ]?(?:(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt)\b|'
+        r'[%‰]|米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)"): it => box(it)'
+    )
+    tbl_pad_y = round(5.0 * tpl_gap_scale, 2) if profile else 5
+    fig_gap = round(16.0 * tpl_gap_scale, 2) if profile else 16
+    h1_above = round(profile.get("h1", {}).get("before", heading_gaps[0][0]) * tpl_gap_scale, 2)
+    h1_below = round(profile.get("h1", {}).get("after", heading_gaps[0][1]) * tpl_gap_scale, 2)
+    h2_above = round(profile.get("h2", {}).get("before", heading_gaps[1][0]) * tpl_gap_scale, 2)
+    h2_below = round(profile.get("h2", {}).get("after", heading_gaps[1][1]) * tpl_gap_scale, 2)
+    h3_above = round(profile.get("h3", {}).get("before", heading_gaps[2][0]) * tpl_gap_scale, 2)
+    h3_below = round(profile.get("h3", {}).get("after", heading_gaps[2][1]) * tpl_gap_scale, 2)
     full_typ = f"""
 #set document(title: "{escape_typst_str(doc_title)}")
 
@@ -1411,6 +1425,7 @@ def build_pdf(
   {text_edges}
   lang: "zh",
 )
+{unit_keep_rule}
 
 #set par(
   justify: {justify},
@@ -1439,7 +1454,7 @@ def build_pdf(
   set align({role_align("h1","left")})
   set text({text_format("h1", heading_fonts, "16pt", "bold", accent)})
   set par(first-line-indent: 0pt, justify: false, leading: 1.05em)
-  block(above: {profile.get("h1",{}).get("before",heading_gaps[0][0])}pt, below: {profile.get("h1",{}).get("after",heading_gaps[0][1])}pt, sticky: true, width: 100%)[
+  block(above: {h1_above}pt, below: {h1_below}pt, sticky: true, width: 100%)[
     #if it.numbering != none {{ counter(heading).display(it.numbering) }}#it.body
   ]
 }}
@@ -1448,7 +1463,7 @@ def build_pdf(
   set align({role_align("h2","left")})
   set text({text_format("h2", heading_fonts, "14pt", "bold", accent)})
   set par(first-line-indent: 0pt, justify: false, leading: 1.05em)
-  block(above: {profile.get("h2",{}).get("before",heading_gaps[1][0])}pt, below: {profile.get("h2",{}).get("after",heading_gaps[1][1])}pt, sticky: true, width: 100%)[
+  block(above: {h2_above}pt, below: {h2_below}pt, sticky: true, width: 100%)[
     #if it.numbering != none {{ counter(heading).display(it.numbering) }}#it.body
   ]
 }}
@@ -1457,7 +1472,7 @@ def build_pdf(
   set align({role_align("h3","left")})
   set text({text_format("h3", heading_fonts, "12.5pt", "bold", accent)})
   set par(first-line-indent: 0pt, justify: false, leading: 1.05em)
-  block(above: {profile.get("h3",{}).get("before",heading_gaps[2][0])}pt, below: {profile.get("h3",{}).get("after",heading_gaps[2][1])}pt, sticky: true, width: 100%)[
+  block(above: {h3_above}pt, below: {h3_below}pt, sticky: true, width: 100%)[
     #if it.numbering != none {{ counter(heading).display(it.numbering) }}#it.body
   ]
 }}
@@ -1466,7 +1481,7 @@ def build_pdf(
 #set table(
   stroke: none,
   fill: none,
-  inset: (x: 5pt, y: 5pt),
+  inset: (x: 5pt, y: {tbl_pad_y}pt),
 )
 #show figure.where(kind: table): it => {{
   set block(breakable: true)
@@ -1493,7 +1508,7 @@ def build_pdf(
 // Figures & Captions (respect explicit widths, guard tall diagrams with 175mm max height)
 #show figure.where(kind: image): it => {{
   set par(first-line-indent: 0pt, justify: false, leading: 0.9em)
-  block(breakable: false, above: 16pt, below: 16pt, width: 100%)[
+  block(breakable: false, above: {fig_gap}pt, below: {fig_gap}pt, width: 100%)[
     #align(center)[#box(height: auto)[#it.body]]
     #if it.caption != none [
       #v(7pt)
@@ -2387,6 +2402,38 @@ def build_docx(
             map_sections(d, details, layout["_section_starts"])
     from reference_layout import format_references
     format_references(d,layout)
+    # Bind number + short unit / date spaces with NBSP in Word prose/tables (including cross-run boundaries)
+    _unit_pat = (
+        r"(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
+        r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?![A-Za-z0-9])"
+    )
+    _nbsp_unit_re = re.compile(r"(\d+(?:\.\d+)?) (?=" + _unit_pat + r")")
+    _unit_head_re = re.compile(r"^" + _unit_pat)
+    _sp_unit_head_re = re.compile(r"^ (?=" + _unit_pat + r")")
+    for p in list(d.paragraphs) + [
+        cp for tbl in d.tables for row in tbl.rows for cell in row.cells for cp in cell.paragraphs
+    ]:
+        if p.style and p.style.name == "Source Code":
+            continue
+        runs = p.runs
+        for r in runs:
+            if r.text and " " in r.text:
+                updated = _nbsp_unit_re.sub("\\1\u00A0", r.text)
+                if updated != r.text:
+                    r.text = updated
+        for idx_r in range(len(runs) - 1):
+            t1, t2 = runs[idx_r].text or "", runs[idx_r + 1].text or ""
+            if t1.endswith(" ") and re.search(r"\d $", t1) and _unit_head_re.match(t2):
+                runs[idx_r].text = t1[:-1] + "\u00A0"
+            elif re.search(r"\d$", t1) and _sp_unit_head_re.match(t2):
+                runs[idx_r + 1].text = "\u00A0" + t2[1:]
+            elif (
+                idx_r + 2 < len(runs)
+                and re.search(r"\d$", t1)
+                and t2 == " "
+                and _unit_head_re.match(runs[idx_r + 2].text or "")
+            ):
+                runs[idx_r + 1].text = "\u00A0"
     if check_text:
         check_tracked(d, tracked, callout_prefix)
     result = word_layout.inventory(d)
@@ -2436,7 +2483,8 @@ def main():
     verify = ap.add_mutually_exclusive_group()
     verify.add_argument("--verify-pdf", type=Path, help="仅核对已有 Typst PDF 与同参数原稿重建结果")
     verify.add_argument("--verify-docx", type=Path, help="仅核对现有 DOCX 与同参数原稿重建结果")
-    ap.add_argument("--balance", action="store_true", help="对 PDF 试排并按检查结果选择分页")
+    ap.add_argument("--balance", action="store_true", help="对 PDF 试排并按检查结果选择分页（模板模式下仅做有界段距与表边距微调）")
+    ap.add_argument("--target-pages", type=int, default=None, help="搭配 --balance 指定目标页数上限")
     ap.add_argument("--crossrefs", action="store_true", help="解析公式、表格、图片标签和文内引用")
     ap.add_argument("--section-start", action="append", help="Word 下一节首段完整文字，按顺序重复指定")
     ap.add_argument("--inspect-template",action="store_true",help="不生成文档，只查看或保存识别结果")
@@ -2497,8 +2545,10 @@ def main():
         ap.error("找不到待核对的成品")
     if args.deep_template and not args.template:
         ap.error("--deep-template 需要提供 --template")
-    if args.balance and (args.format == "docx" or args.template):
-        ap.error("--balance 用于内置版式的 PDF 输出，以免改变自定义模板间距")
+    if args.balance and args.format == "docx":
+        ap.error("--balance 需要 PDF 输出（--format pdf 或 both）以检查实际分页")
+    if args.target_pages is not None and (args.target_pages < 1 or not args.balance):
+        ap.error("--target-pages 需要正整数并搭配 --balance 使用")
     if args.pdf_engine == "word" and (args.format == "docx" or args.refresh_toc):
         ap.error("Word 原生导出要求 PDF 输出，且不与 LibreOffice 刷新混用")
     if args.preview_page < 1 or (args.preview_page != 1 and not args.preview):
@@ -2677,6 +2727,7 @@ def main():
                     if sec_texts
                     else None
                 ),
+                target_pages=args.target_pages,
             )
 
     try:
@@ -2737,13 +2788,13 @@ def main():
                 render(docx, pdf)
                 if args.balance:
                     from layout_review import balance_word
-                    balance_word(docx,pdf,render)
+                    balance_word(docx, pdf, render, template_mode=bool(layout), target_pages=args.target_pages)
                 for row in audit(pdf)["pages"]:
                     if row["warnings"]:
                         print(f"Word 第 {row['page']} 页待复核", *row["warnings"])
             elif from_word and args.balance:
                 from layout_review import balance_word
-                balance_word(docx,pdf,render_with_toc)
+                balance_word(docx, pdf, render_with_toc, template_mode=bool(layout), target_pages=args.target_pages)
             elif need_pdf and not from_word:
                 typeset_pdf(pdf)
             if args.preview:

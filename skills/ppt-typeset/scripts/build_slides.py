@@ -130,8 +130,14 @@ def inherit(prs, layout, item, slots):
     return s, layouts_api.fill_external(s, item, slots)
 
 
+_UNIT_TOKEN_RE = re.compile(
+    r"\d+(?:\.\d+)?[ \u00A0]?(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
+    r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?![A-Za-z0-9])"
+)
+
+
 def wrap_prose(text, width, size):
-    """Break dense CJK lines at phrase boundaries before PowerPoint can strand punctuation."""
+    """Break dense CJK lines at phrase boundaries without splitting number+unit or stranding punctuation."""
     import unicodedata
 
     def extent(s):
@@ -142,19 +148,64 @@ def wrap_prose(text, width, size):
         return text
     lines = []
     while extent(text) > limit:
+        protected = [(m.start(), m.end()) for m in _UNIT_TOKEN_RE.finditer(text)]
+
+        def inside_protected(pos):
+            return any(a < pos < b for a, b in protected)
+
         cuts = [
             m.end()
             for m in re.finditer(r"[。！？，；、]", text)
-            if limit * 0.42 <= extent(text[: m.end()]) <= limit
+            if limit * 0.42 <= extent(text[: m.end()]) <= limit and not inside_protected(m.end())
         ]
         if not cuts:
-            break
+            # Fallback: break before a protected number+unit token or safe character boundary
+            pos = 0
+            acc = 0.0
+            for idx_c, ch in enumerate(text):
+                acc += 1 if unicodedata.east_asian_width(ch) in "WF" else 0.53
+                if acc > limit:
+                    pos = idx_c
+                    break
+            if pos <= 0 or pos >= len(text) - 1:
+                break
+            for a, b in protected:
+                if a < pos < b and a > 0:
+                    pos = a
+                    break
+            while pos > 1 and text[pos] in "，。！？；：、）】》」』”’":
+                pos -= 1
+            if pos <= 1 or extent(text[pos:]) < 1.5:
+                break
+            lines.append(text[:pos])
+            text = text[pos:]
+            continue
         point = cuts[-1]
         if extent(text[point:]) < 3 and len(cuts) > 1:
             point = cuts[-2]
         lines.append(text[:point])
         text = text[point:]
     return "\n".join(lines + [text])
+
+
+def _template_accent(template_path: Path) -> str | None:
+    """Extract a saturated primary accent1 hex color from an external template's theme XML."""
+    import xml.etree.ElementTree as ET
+
+    with ZipFile(template_path) as z:
+        theme_parts = sorted(n for n in z.namelist() if n.startswith("ppt/theme/theme") and n.endswith(".xml"))
+        for part in theme_parts:
+            root = ET.fromstring(z.read(part))
+            for tag in ("accent1", "dk2"):
+                node = root.find(f".//{{http://schemas.openxmlformats.org/drawingml/2006/main}}{tag}")
+                if node is None:
+                    continue
+                srgb = node.find("{http://schemas.openxmlformats.org/drawingml/2006/main}srgbClr")
+                if srgb is not None:
+                    val = (srgb.get("val") or "").upper()
+                    if re.fullmatch(r"[0-9A-F]{6}", val) and val not in ("000000", "FFFFFF"):
+                        return val
+    return None
 
 
 def evidence(slide, item, rect, palette=None):
@@ -182,6 +233,12 @@ def evidence(slide, item, rect, palette=None):
                 kit.PALETTE_DEFAULT["slate"],
                 sans_font="Consolas" if line.isascii() else kit.DEFAULT_SANS,
             )
+    elif "diagram" in item:
+        from diagrams import render_diagram
+
+        pal = dict(palette or kit.PALETTE_DEFAULT)
+        pal["primary"] = accent
+        render_diagram(slide, item["diagram"], rect, pal)
     elif "figure" in item:
         image_pages.picture(slide, item["figure"], rect, item)
     elif "table" in item:
@@ -292,6 +349,83 @@ def speech(item, seconds):
     )
 
 
+def _auto_fit_pass(path: Path, source: Path, template: Path | None) -> int:
+    """Bounded self-healing reflow (max 2 passes) for overflow or shape-box overlap on built decks."""
+    from check_pptx import audit_pptx
+    from office_check import check as pkg_check
+
+    fixed_slides = 0
+    for _attempt in range(2):
+        rep = audit_pptx(path, set(), require_notes=False)
+        target_issues = [
+            i for i in rep["issues"] if i["code"] in ("POSSIBLE_OVERFLOW", "POSSIBLE_OVERLAP")
+        ]
+        if not target_issues:
+            break
+        prs = Presentation(str(path))
+        slide_h = prs.slide_height / 914400
+        touched = False
+        for issue in target_issues:
+            s_idx = issue["slide"] - 1
+            if not (0 <= s_idx < len(prs.slides)):
+                continue
+            slide = prs.slides[s_idx]
+            if issue["code"] == "POSSIBLE_OVERFLOW":
+                target_name = issue["message"]
+                for sh in slide.shapes:
+                    if sh.name == target_name and sh.has_text_frame:
+                        for p in sh.text_frame.paragraphs:
+                            for r in p.runs:
+                                if r.font.size and r.font.size.pt > 11.5:
+                                    r.font.size = kit.Pt(max(11.0, round(r.font.size.pt * 0.88, 1)))
+                                    touched = True
+                            if p.font.size and p.font.size.pt > 11.5:
+                                p.font.size = kit.Pt(max(11.0, round(p.font.size.pt * 0.88, 1)))
+                                touched = True
+            elif issue["code"] == "POSSIBLE_OVERLAP" and " / " in issue["message"]:
+                a_name, b_name = issue["message"].split(" / ", 1)
+                sh_a = next((s for s in slide.shapes if s.name == a_name), None)
+                sh_b = next((s for s in slide.shapes if s.name == b_name), None)
+                if sh_a is not None and sh_b is not None and all(
+                    v is not None for v in (sh_a.top, sh_a.height, sh_b.top, sh_b.height)
+                ):
+                    upper, lower = (sh_a, sh_b) if sh_a.top <= sh_b.top else (sh_b, sh_a)
+                    u_bot = (upper.top + upper.height) / 914400
+                    l_top = lower.top / 914400
+                    l_h = lower.height / 914400
+                    overlap = u_bot - l_top
+                    if 0.02 < overlap < 2.2:
+                        shift = overlap + 0.08
+                        avail_below = max(0.0, slide_h - 0.35 - (l_top + l_h))
+                        if shift <= avail_below:
+                            lower.top = Inches(l_top + shift)
+                            touched = True
+                        elif l_h - shift >= 1.2:
+                            lower.top = Inches(l_top + shift)
+                            lower.height = Inches(l_h - shift)
+                            touched = True
+        if not touched:
+            break
+        trial = path.with_name(path.stem + ".autofit.pptx")
+        try:
+            save_deck(prs, trial, source, template)
+            if not pkg_check(trial):
+                new_rep = audit_pptx(trial, set(), require_notes=False)
+                new_cnt = sum(
+                    1
+                    for i in new_rep["issues"]
+                    if i["code"] in ("POSSIBLE_OVERFLOW", "POSSIBLE_OVERLAP")
+                )
+                if new_cnt < len(target_issues):
+                    trial.replace(path)
+                    fixed_slides += len({i["slide"] for i in target_issues})
+                    continue
+        finally:
+            trial.unlink(missing_ok=True)
+        break
+    return fixed_slides
+
+
 def build(
     entries,
     path,
@@ -303,6 +437,7 @@ def build(
     palette=None,
     seconds=None,
     layouts=None,
+    auto_fit=False,
     slots=None,
     template_text=None,
     example=None,
@@ -319,18 +454,30 @@ def build(
     prs = template_deck(template) if template else Presentation()
     if template:
         from template_text import update_master_text
-        from example_slides import candidates, decorate
+        from example_slides import candidates, decorate, pick_auto_example
 
         with ZipFile(template) as z:
             wh, pages = index(z, allow_empty=True)
             inventory = candidates(z, pages, wh)
+        auto_example_enabled = (
+            example in (None, "auto")
+            and not layout
+            and not layouts
+            and not slots
+        )
+        if example == "none":
+            auto_example_enabled = False
+            example = None
+        elif example == "auto":
+            example = None
         if (
-            any(r["suggested"] for rows in inventory.values() for r in rows)
+            any(r["suggested"] or r.get("cover_suggested") for rows in inventory.values() for r in rows)
             and not example
+            and not auto_example_enabled
             and not any(e.get("example") for e in entries)
         ):
             print(
-                "Repeated artwork lives on sample slides. Review example_art and use --example to keep it."
+                "Template artwork lives on sample slides. Review example_art and use --example auto or --example N to keep it."
             )
 
         retained, counts = update_master_text(prs, {} if template_text is None else template_text)
@@ -353,7 +500,10 @@ def build(
         prs.slide_width = Inches(40 / 3)
         prs.slide_height = Inches(7.5)
         kit.set_theme_fonts(prs)
+    tpl_accent = _template_accent(template) if template and not palette else None
     colors = kit.get_palette(palette or "swiss_slate")
+    if tpl_accent:
+        colors["primary"] = kit.RGBColor.from_string(tpl_accent)
     if not template:
         builtins = layouts_api.install(prs, style, colors)
     slots = slots or {}
@@ -398,16 +548,34 @@ def build(
         data_layout.validate(item)
         if (
             item["tone"] != "auto"
-            and palette
             and "accent" not in item
-            and (template or tone_palette)
             and not slots.get(str(n), slots.get("default"))
         ):
-            item["accent"] = str(kit.get_palette(palette)["primary"])
+            if palette and (template or tone_palette):
+                item["accent"] = str(kit.get_palette(palette)["primary"])
+            elif tpl_accent:
+                item["accent"] = tpl_accent
         if template:
             item["external_template"] = True
+        asset = any(k in item for k in ("chart", "table", "figure", "gallery", "code", "diagram"))
+        role = layouts_api.role_for(item, n, len(entries), style)
         selected = item.get("example", example)
-        if selected is not None:
+        auto_keep = None
+        if (
+            template
+            and selected is None
+            and auto_example_enabled
+            and "keep_shapes" not in item
+        ):
+            selected, auto_keep = pick_auto_example(pages, inventory, role)
+            if selected is not None and auto_keep:
+                item["example"] = selected
+                item["keep_shapes"] = auto_keep
+                if n == 1:
+                    print(
+                        f"Auto-preserved template artwork from sample slide {selected} (shape IDs {auto_keep}); pass --example none to disable."
+                    )
+        elif selected is not None:
             if (
                 type(selected) != int
                 or selected < 1
@@ -418,8 +586,6 @@ def build(
             item["example"] = selected
         if "keep_shapes" in item and selected is None:
             raise ValueError("keep_shapes requires an example slide")
-        asset = any(k in item for k in ("chart", "table", "figure", "gallery", "code"))
-        role = layouts_api.role_for(item, n, len(entries), style)
         if "metrics" in item:
             metrics = item["metrics"]
             if (
@@ -438,6 +604,7 @@ def build(
         visual = bool(
             selected
             or "indicators" in item
+            or "diagram" in item
             or (item["tone"] != "auto" and not bindings_requested and not item.get("metrics"))
             or "gallery" in item
             or any(k in item for k in ("highlight", "region", "ink", "accent", "visual"))
@@ -522,6 +689,10 @@ def build(
     sidecar = path.with_suffix(".script.json")
     guard(sidecar, ".json", source, template, fresh=True)
     save_deck(prs, path, source, template)
+    if auto_fit:
+        repaired = _auto_fit_pass(path, source, template)
+        if repaired:
+            print(f"Auto-fit refined layout geometry on {repaired} slide(s).")
     write_json(sidecar, plan, source, template)
     return plan
 
@@ -534,7 +705,9 @@ def main():
     ap.add_argument("--layouts", type=Path, help="JSON slide to master:layout overrides")
     ap.add_argument("--template", type=Path)
     ap.add_argument(
-        "--example", type=int, help="Reuse a template example's layout and recurring edge artwork"
+        "--example",
+        default=None,
+        help="Reuse template sample artwork: 'auto' (default with --template), 'none', or 1-based slide index",
     )
     ap.add_argument("--image-group", choices=("auto", "single", "pair", "triple"), default="auto")
     ap.add_argument(
@@ -577,6 +750,11 @@ def main():
         "--no-config", action="store_true", help="Ignore project/user .typeset.yaml defaults"
     )
     ap.add_argument("--seconds", type=int)
+    ap.add_argument(
+        "--auto-fit",
+        action="store_true",
+        help="Run up to 2 bounded post-build reflow passes to resolve overflow or placeholder overlap",
+    )
     ap.add_argument("--sample", action="store_true", help="Compare only dense and data-heavy pages")
     ap.add_argument("--bibliography", type=Path, help="Local BibTeX for citation display only")
     ap.add_argument(
@@ -598,6 +776,14 @@ def main():
         ap.error("Image variants are a separate comparison without manual slots")
     if args.example is not None and not args.template:
         ap.error("--example requires --template")
+    if args.example is not None:
+        raw_ex = str(args.example).strip().lower()
+        if raw_ex in ("auto", "none"):
+            args.example = raw_ex
+        elif raw_ex.isdigit() and int(raw_ex) >= 1:
+            args.example = int(raw_ex)
+        else:
+            ap.error("--example must be 'auto', 'none', or a positive slide number")
     # A manual placeholder map is one-to-one unless the caller requests a gallery.
     entries = drafts(
         args.source,
@@ -767,6 +953,7 @@ def main():
             style=eff_style,
             palette=eff_palette,
             seconds=args.seconds,
+            auto_fit=args.auto_fit,
         )
         print(
             f"{len(entries)} slides, verify extracts and citations in {args.output.with_suffix('.script.json')}"

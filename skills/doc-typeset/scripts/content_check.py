@@ -167,6 +167,8 @@ def check_tracked(doc, original, callout_prefix):
         after = current.get(node)
         if before == after:
             continue
+        if after is not None and before.replace("\u00A0", " ") == after.replace("\u00A0", " "):
+            continue
         expected = re.sub(
             r"^\s*ADMONITIONTAG(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\s*",
             lambda m: callout_prefix(m[1]),
@@ -176,5 +178,5 @@ def check_tracked(doc, original, callout_prefix):
             expected = ""
         elif expected == before:
             expected = re.sub(r"^\s*摘[\s　]*要[：:]\s*", "", before)
-        if after != expected:
+        if after is None or after.replace("\u00A0", " ") != expected.replace("\u00A0", " "):
             raise ValueError(f"原稿转换后的第 {i} 段在 Word 排版时发生变化")

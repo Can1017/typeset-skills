@@ -11,7 +11,7 @@ uv run evals/benchmark.py --out out/benchmark
 uv run evals/benchmark.py --baseline /path/to/previous-checkout --out out/comparison
 ```
 
-- 第 2 版默认包含 31 项判定，加入了零行距、双图同页、续页复用、小图和连续重复图检查。对 5 份 Word、3 份 PPT 做包结构检查。还检查数值与单位、主体互换、否定词、证据定位、表格换列、隐藏的工作簿断链、图表读数、越界、限制条件和文稿转换。正常文本、空格变化、正确证据和未改的演示稿是对照样本。
+- 第 3 版默认包含 38 项判定：在第 2 版 31 项的基础上，新增改图表后的跨对象变更影响扫描（旧值、派生百分比、差值/余量与演讲备注）、同页图表与指标卡一致性（`CHART_INDICATOR_MISMATCH`）、陌生模板自动装饰保留与缺失校验（`MISSING_TEMPLATE_ART`）、渲染后孤立标点/数字单位跨行/真实重叠检出、Hero 指标与四类原生可编辑图形校验、Word 单位不间断空格绑定以及模板约束下的有界分页优化。对 5 份 Word、3 份 PPT 做包结构检查。正常文本、空格变化、正确证据和未改的演示稿是对照样本。
 - 旧版和新版在独立进程执行，同用本次的示例、故障和包检查器。两边的内容核对、生成和审查命令各自来自被测版本。基线需提供多技能仓库 API，例如 `fd61856`。输出含 `fixed`、`regressed`、提交、工作区状态和样例摘要。候选版出现失败时返回非零。增加或更改判定时更新 SUITE，跨版本只按同名同定义指标比较。
 - 可选 `--external /path/to/anthropics-skills` 额外对 8 份文件执行外部结构校验。只传入可信的本地检出，命令会执行其中的 Python 代码。验证过的参考版本为 [Anthropic c82f95b](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0)。不会自动下载或将外部工具随技能发布。
 - 包检查不会判断文字是否清楚、论证是否成立或引用是否可信。导出同一页后检查实际版面，使用相同引擎和字体。Word 和 PowerPoint 的本机验证留在发布前，CI 使用 LibreOffice 做跨环境测试。

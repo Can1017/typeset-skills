@@ -39,6 +39,7 @@ jobs:
           .venv/bin/python tests/test_genres.py
           .venv/bin/python tests/test_real_templates.py
           .venv/bin/python tests/test_references.py
+          .venv/bin/python tests/test_improvements.py
 
   test-ppt-typeset:
     runs-on: ubuntu-latest

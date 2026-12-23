@@ -9,13 +9,15 @@ import pymupdf
 from pdf_audit import audit, internal_page, visible_links
 
 
-def metrics(path):
+def metrics(path, target_pages=None):
     report = audit(path)
     warnings = [item for row in report["pages"] for item in row["warnings"]]
     short = "正文较短，检查分页"
     soft = {"页末可能有孤立标题", "页末可能有孤立小标题（加粗短行）", short, "检查伪代码是否跨页"}
+    overshoot = max(0, report["total"] - target_pages) if target_pages else 0
     score = (
         sum(w not in soft for w in warnings),
+        overshoot,
         sum(w in soft and w != short for w in warnings),
         warnings.count(short),
         report["total"],
@@ -184,9 +186,16 @@ def _short_body_sections(pdf, report, section_texts):
     return found
 
 
-def balance(pdf, compile_trial, gentle_trial=None, section_texts=None, section_trial=None):
-    score, report = metrics(pdf)
-    if not any(score[:3]):
+def balance(
+    pdf,
+    compile_trial,
+    gentle_trial=None,
+    section_texts=None,
+    section_trial=None,
+    target_pages=None,
+):
+    score, report = metrics(pdf, target_pages=target_pages)
+    if not any(score[:4]):
         return False
 
     def risks(data):
@@ -198,7 +207,7 @@ def balance(pdf, compile_trial, gentle_trial=None, section_texts=None, section_t
         if render is None:
             continue
         render(candidate)
-        new_score, trial = metrics(candidate)
+        new_score, trial = metrics(candidate, target_pages=target_pages)
         if new_score >= score or trial["total"] > report["total"]:
             reason = "评分或页数未改善"
         elif not risks(trial) <= risks(report):
@@ -215,7 +224,9 @@ def balance(pdf, compile_trial, gentle_trial=None, section_texts=None, section_t
             print(f"分页优化通过（{name}）  {report['total']} → {trial['total']} 页")
             score, report = new_score, trial
             adopted_global = tag
-            break
+            if not any(score[:4]):
+                break
+            continue
         print(f"{name}试排未采用，{reason}")
 
     # Phase 2: Local per-section balancing for any remaining short tail page inside explicit pagebreak sections
@@ -231,7 +242,7 @@ def balance(pdf, compile_trial, gentle_trial=None, section_texts=None, section_t
                 trial_map = dict(tight_map)
                 trial_map[sec_idx] = lvl
                 section_trial(candidate, adopted_global or False, trial_map)
-                new_score, trial = metrics(candidate)
+                new_score, trial = metrics(candidate, target_pages=target_pages)
                 if (
                     new_score < score
                     and trial["total"] <= report["total"]
@@ -256,34 +267,63 @@ def balance(pdf, compile_trial, gentle_trial=None, section_texts=None, section_t
     return False
 
 
-def balance_word(docx, pdf, render):
+def balance_word(docx, pdf, render, template_mode=False, target_pages=None):
     from docx import Document
+    from docx.oxml.ns import qn
     from docx.shared import Pt
 
     candidate = docx.with_name("compact.docx")
+    styles_to_tune = (
+        "Normal",
+        "First Paragraph",
+        "Body Text",
+        "Heading 1",
+        "Heading 2",
+        "Heading 3",
+        "Caption",
+        "Image Caption",
+        "Table item",
+        "Ref Item",
+    )
 
-    def compile_trial(path):
+    def _run_scaled_trial(path, spacing_scale, cell_pad_scale):
         doc = Document(docx)
-        for style in (
-            "Normal",
-            "First Paragraph",
-            "Body Text",
-            "Heading 1",
-            "Heading 2",
-            "Heading 3",
-        ):
+        for style in styles_to_tune:
             if style not in doc.styles:
                 continue
             fmt = doc.styles[style].paragraph_format
             for key in ("space_before", "space_after"):
                 gap = getattr(fmt, key)
-                if gap and gap.pt >= 4:
-                    setattr(fmt, key, Pt(gap.pt * 0.75))
+                if gap and gap.pt >= 2.0:
+                    setattr(fmt, key, Pt(round(gap.pt * spacing_scale, 2)))
+        # Gently tighten vertical table cell padding (never alters fonts, sizes, or page margins)
+        for mar in doc.element.xpath("//w:tcPr/w:tcMar/*[self::w:top or self::w:bottom]"):
+            raw = mar.get(qn("w:w"))
+            if raw and raw.isdigit() and int(raw) >= 40:
+                mar.set(qn("w:w"), str(max(28, int(round(int(raw) * cell_pad_scale)))))
         doc.save(candidate)
         render(candidate, path)
 
-    if balance(pdf, compile_trial):
+    if balance(
+        pdf,
+        lambda path: _run_scaled_trial(path, 0.72, 0.70),
+        gentle_trial=lambda path: _run_scaled_trial(path, 0.85, 0.85),
+        target_pages=target_pages,
+    ):
         candidate.replace(docx)
+        if template_mode:
+            print("模板分页优化仅微调段落/标题段距与表内垂直留白，字体、字号与页边距保持模板原样。")
+        return True
+    # Check if explicit forced pagebreaks are causing short pages
+    doc_check = Document(docx)
+    breaks = doc_check.element.xpath("//w:br[@w:type='page']")
+    if breaks:
+        _, rep = metrics(pdf, target_pages=target_pages)
+        if any("正文较短，检查分页" in row["warnings"] for row in rep["pages"]):
+            print(
+                f"提示：文档包含 {len(breaks)} 处显式强制分页符，若仍出现孤立短页，可检查原稿中多余的 <!-- pagebreak -->。"
+            )
+    return False
 
 
 def gallery(target, variants, page_number, render):

@@ -173,7 +173,7 @@ def role_for(item, number, total, style):
         return "picture"
     if "metrics" in item:
         return "focus"
-    if any(key in item for key in ("table", "chart", "code")):
+    if any(key in item for key in ("table", "chart", "code", "diagram")):
         return "data"
     if number == 1 and total > 1 and len("".join(item["body"])) < 64:
         return "cover"
@@ -218,6 +218,9 @@ def choose(prs, item, role, explicit):
         return match_layout(prs, explicit)
     asset = next((v for k, v in MEDIA.items() if k in item), None)
     needs_media = asset or "code" in item
+    slide_w = prs.slide_width / 914400
+    slide_h = prs.slide_height / 914400
+    slide_area = prs.slide_width * prs.slide_height
     candidates = []
     for master in prs.slide_masters:
         for layout in master.slide_layouts:
@@ -235,7 +238,7 @@ def choose(prs, item, role, explicit):
                 score -= 5
                 frames = [p for p in layout.placeholders if p.placeholder_format.type == asset]
                 if all(
-                    (p.width or 0) * (p.height or 0) < prs.slide_width * prs.slide_height * 0.08
+                    (p.width or 0) * (p.height or 0) < slide_area * 0.08
                     for p in frames
                 ):
                     score += 16
@@ -249,13 +252,35 @@ def choose(prs, item, role, explicit):
                     ),
                     default=0,
                 )
-                < prs.slide_width * prs.slide_height * 0.08
+                < slide_area * 0.08
             ):
                 score += 8
             if layout.name == NAMES[role]:
                 score -= 12
-            elif layout.name in NAMES.values():
-                score += 6
+            else:
+                if layout.name in NAMES.values():
+                    score += 6
+                # Geometric sanity for external templates: penalize colliding title/body boxes, tiny slivers, or misplaced titles
+                title_phs = [p for p in layout.placeholders if p.placeholder_format.type in TITLES]
+                body_phs = [
+                    p
+                    for p in layout.placeholders
+                    if p.placeholder_format.type in TEXT and p.placeholder_format.type != PH.SUBTITLE
+                ]
+                if title_phs and body_phs:
+                    tp = title_phs[0]
+                    bp = max(body_phs, key=lambda p: (p.width or 0) * (p.height or 0))
+                    if all(v is not None for v in (tp.top, tp.height, bp.top, bp.width, bp.height)):
+                        t_top, t_bot = tp.top / 914400, (tp.top + tp.height) / 914400
+                        b_top, b_w, b_h = bp.top / 914400, bp.width / 914400, bp.height / 914400
+                        if t_bot > b_top + 0.02:
+                            score += 20
+                        elif b_top - t_bot >= 0.12:
+                            score -= 2
+                        if b_w < slide_w * 0.28 or b_h < slide_h * 0.20:
+                            score += 14
+                        if role != "cover" and t_top > slide_h * 0.35:
+                            score += 10
             candidates.append((score, layout))
     if not candidates:
         raise ValueError(
@@ -386,13 +411,54 @@ def fill_external(s, item, bindings):
         assigned["section"].text = item.get("section", "")
     if "source" in assigned:
         assigned["source"].text = item.get("credit") or item["source"]
+    import math
+    import unicodedata
+
     title.text = item["title"]
+    for p in title.text_frame.paragraphs:
+        kit.enable_cjk_line_break(p)
+    # Prevent long titles in unfamiliar templates from wrapping into body placeholders
+    title_units = sum(1 if unicodedata.east_asian_width(c) in "WF" else 0.56 for c in item["title"])
+    t_box = None
+    if all(v is not None and v > 0 for v in (title.width, title.height)):
+        t_box = rect(title)
+        t_w_pt = max(72.0, (t_box[2] - 0.12) * 72.0)
+        est_size = next(
+            (p.font.size.pt for p in title.text_frame.paragraphs if p.font.size),
+            28.0,
+        )
+        est_lines = max(1, math.ceil(title_units * est_size / t_w_pt))
+        if est_lines * est_size * 1.25 > t_box[3] * 72.0:
+            fit_pt = max(18.0, min(est_size, (t_w_pt / max(title_units, 1.0)) * 1.85))
+            for p in title.text_frame.paragraphs:
+                p.font.size = Pt(round(fit_pt, 1))
+            est_size = fit_pt
+            est_lines = max(1, math.ceil(title_units * est_size / t_w_pt))
     available = [p for p in available if p is not title]
     body = take("body", TEXT)
     if item.get("metrics"):
         item = dict(item, body=[f"{v}　{label}" for v, label in item["metrics"]] + item["body"])
     if body is not None:
+        # Guard against title-body overlap on external templates with tight title boxes
+        if (
+            t_box is not None
+            and not bindings
+            and all(v is not None and v > 0 for v in (body.left, body.top, body.width, body.height))
+        ):
+            b_box = rect(body)
+            title_needed_bot = max(
+                t_box[1] + t_box[3],
+                t_box[1] + (est_lines * est_size * 1.28) / 72.0,
+            )
+            horiz_overlap = min(t_box[0] + t_box[2], b_box[0] + b_box[2]) - max(t_box[0], b_box[0])
+            if horiz_overlap > 0.25 and title_needed_bot + 0.08 > b_box[1]:
+                shift = min(title_needed_bot + 0.12 - b_box[1], max(0.0, b_box[3] - 1.5))
+                if shift > 0.02:
+                    body.top = Inches(b_box[1] + shift)
+                    body.height = Inches(b_box[3] - shift)
         body.text = "\n".join(item["body"])
+        for p in body.text_frame.paragraphs:
+            kit.enable_cjk_line_break(p)
     elif item["body"]:
         raise ValueError("Map the template's text placeholder")
     media = next((MEDIA[k] for k in MEDIA if k in item), None)

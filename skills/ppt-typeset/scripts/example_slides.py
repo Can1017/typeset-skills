@@ -64,6 +64,8 @@ def candidates(z, pages, wh):
                     digests[path] = sha256(z.read(path)).hexdigest()
                 media.append(digests[path])
             x, y, w, h = (bounds[k] for k in "xywh")
+            slide_area = wh[0] * wh[1]
+            area_ratio = (w * h) / slide_area if slide_area else 0.0
             edge = min(x, y, wh[0] - x - w, wh[1] - y - h) < min(wh) * 0.12
             shape_type = shape.find(".//a:prstGeom", NS)
             colors = tuple(
@@ -78,21 +80,58 @@ def candidates(z, pages, wh):
             )
             if not p.get("hidden"):
                 seen[sig].add(p["slide"])
+            is_pic = shape.tag.endswith("}pic")
+            is_grp = shape.tag.endswith("}grpSp")
             rows.append(
                 dict(
                     id=int(nv.get("id")),
                     name=nv.get("name", ""),
                     bbox_in=bounds,
                     signature=sig,
-                    grouped=shape.tag.endswith("}grpSp"),
-                    edge=not shape.tag.endswith("}grpSp") and edge and w * h < wh[0] * wh[1] * 0.15,
+                    grouped=is_grp,
+                    is_pic=is_pic,
+                    area_ratio=round(area_ratio, 4),
+                    edge=not is_grp and edge and area_ratio < 0.15,
+                    cover_edge=edge and area_ratio < 0.22,
                 )
             )
-    for rows in result.values():
+    first_visible = next((p["slide"] for p in pages if not p.get("hidden")), None)
+    for slide_num, rows in result.items():
         for row in rows:
             row["occurrences"] = len(seen[row.pop("signature")])
             row["suggested"] = row.pop("edge") and row["occurrences"] >= 2
+            area_ratio = row.pop("area_ratio")
+            is_pic = row.pop("is_pic")
+            cover_edge = row.pop("cover_edge")
+            row["cover_suggested"] = bool(
+                slide_num == first_visible
+                and (
+                    row["suggested"]
+                    or (is_pic and area_ratio >= 0.35)
+                    or (cover_edge and (is_pic or area_ratio >= 0.01))
+                )
+            )
     return result
+
+
+def pick_auto_example(pages, inventory, role):
+    """Conservatively pick a sample slide and text-free decoration IDs for cover or content pages."""
+    visible = [p["slide"] for p in pages if not p.get("hidden")]
+    if not visible:
+        return None, None
+    first = visible[0]
+    if role == "cover":
+        cover_rows = inventory.get(first, [])
+        keep = [r["id"] for r in cover_rows if r.get("cover_suggested")]
+        if keep:
+            return first, keep
+    # Prefer a non-cover content slide with recurring edge artwork, falling back to slide 1
+    best = None
+    for snum in [s for s in visible if s != first] + [first]:
+        keep = [r["id"] for r in inventory.get(snum, []) if r.get("suggested")]
+        if keep and (best is None or len(keep) > len(best[1])):
+            best = (snum, keep)
+    return best if best is not None else (None, None)
 
 
 def decorate(z, slide, page, inventory, keep):

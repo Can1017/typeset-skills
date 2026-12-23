@@ -48,21 +48,43 @@ def internal_page(link, names, total):
     return None
 
 
+_CLOSING_PUNCT = set("，。！？；：、）】》」』”’")
+_OPENING_PUNCT = set("（【《「『“‘")
+_SPLIT_UNIT_HEAD_RE = re.compile(
+    r"^(?:m|cm|mm|km|kg|g|ms|s|min|h|Hz|kHz|MHz|GHz|KB|MB|GB|TB|px|pt|%|‰|"
+    r"米|厘米|毫米|千米|公里|克|千克|秒|分|时|天|年|月|日|倍|人|个|次|元)(?=$|[\s，。！？；：、）】》」』”’.,;:])"
+)
+
+
 def chinese_line_issues(blocks):
     for block in blocks:
-        for line in block.get("lines", []):
+        lines = block.get("lines", [])
+        for idx, line in enumerate(lines):
             spans = line["spans"]
             text = "".join(s["text"] for s in spans).strip()
-            if (
-                len(text) < 4
-                or not re.search(r"[一-鿿]", text)
-                or any(
-                    re.search("math|mono|courier|menlo", s["font"], re.I) for s in spans
-                )
+            if not text or any(
+                re.search("math|mono|courier|menlo|consolas", s["font"], re.I) for s in spans
             ):
                 continue
-            if text[0] in "，。！？；：、）】》」』”’" or text[-1] in "（【《「『“‘":
-                yield f"检查行首行尾标点（距页顶约 {round(line['bbox'][1])} 磅）"
+            starts_closing = text[0] in _CLOSING_PUNCT
+            ends_opening = text[-1] in _OPENING_PUNCT and (
+                idx + 1 < len(lines) or re.search(r"[一-鿿]", text)
+            )
+            if starts_closing or ends_opening:
+                yield f"检查行首行尾标点（距页顶约 {round(line['bbox'][1])} 磅：{text[:12]}）"
+
+
+def split_number_unit_issues(blocks):
+    for block in blocks:
+        lines = block.get("lines", [])
+        for a, b in zip(lines, lines[1:]):
+            spans_ab = a.get("spans", []) + b.get("spans", [])
+            if any(re.search("math|mono|courier|menlo|consolas", s["font"], re.I) for s in spans_ab):
+                continue
+            ta = "".join(s["text"] for s in a.get("spans", [])).strip()
+            tb = "".join(s["text"] for s in b.get("spans", [])).strip()
+            if ta and tb and re.search(r"\d$", ta) and _SPLIT_UNIT_HEAD_RE.match(tb):
+                yield f"数字与单位跨行（{ta[-8:]} / {tb[:8]}）"
 
 
 def table_collision(page, blocks):
@@ -127,6 +149,7 @@ def audit(path, zh_lines=False):
                 warnings.add("文内链接目标无效")
             if zh_lines:
                 warnings.update(chinese_line_issues(blocks))
+            warnings.update(split_number_unit_issues(blocks))
             spans = [
                 s
                 for b in blocks

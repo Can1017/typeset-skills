@@ -94,9 +94,11 @@ uv run scripts/build_doc.py /abs/paper.md --crossrefs --bibliography /abs/refs.b
 # 多版选型对比（只输出对照预览图，不覆盖正式文档）
 uv run scripts/build_doc.py /abs/draft.md --compare classic,editorial,wenkai --preview /abs/out/compare.png
 
-# 借用 Word 范文完整样式（不带入旧正文）
-uv run scripts/build_doc.py /abs/draft.md --template /abs/ref.docx --deep-template -o /abs/out/styled
+# 借用 Word 范文完整样式（不带入旧正文），支持有界分页优化（锁定字体、字号与页边距，仅微调段距与表边距）
+uv run scripts/build_doc.py /abs/draft.md --template /abs/ref.docx --deep-template --balance --target-pages 2 -o /abs/out/styled
 ```
+
+- **数字与单位断行保护**：Typst 与 Word 构建默认对常见“数字 + 短单位/日期”（如 `10 m`、`21.8 s`、`846 MB`、`12 日`）做防跨行保护；`inspect_pdf.py` / `pdf_audit.py` 同步检查孤立中文行首标点与数字单位跨行。
 
 ## 4. 按需加载进阶参考
 
