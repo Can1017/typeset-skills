@@ -11,11 +11,27 @@ function Math(el)
   end
 end
 
--- Join footnote markers to their preceding word without touching verbatim text.
+-- Work on the AST: a dollar pair inside code or a link destination is literal.
+local function ends_in_math(item)
+  while item and (item.t == "Strong" or item.t == "Emph" or item.t == "Span"
+      or item.t == "Link") do
+    item = item.content[#item.content]
+  end
+  return item and item.t == "Math" and item.mathtype == "InlineMath"
+end
+
+local function starts_with_closer(item)
+  if item.t ~= "Str" or item.text == "" then return false end
+  local first = utf8.char(utf8.codepoint(item.text))
+  return ("，。；：！？、）》」』】”’"):find(first, 1, true) ~= nil
+end
+
+-- Bind footnote markers and CJK punctuation without modifying verbatim content.
 function Inlines(items)
   if FORMAT ~= "typst" then return end
   for i = #items, 2, -1 do
-    if items[i].t == "Note" and items[i-1].t ~= "Space" then
+    if (items[i].t == "Note" and items[i-1].t ~= "Space")
+        or (starts_with_closer(items[i]) and ends_in_math(items[i-1])) then
       items:insert(i, pandoc.RawInline("typst", utf8.char(0x2060)))
     end
   end
