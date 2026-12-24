@@ -531,6 +531,20 @@ def build_pdf(
     # Source / note paragraphs are tagged in the Pandoc AST before Typst serialization.
     usable_mm = (page["width"] - page["left"] - page["right"]) if page else 210 - 2 * margin_lr
     main_typ = format_typst_tables(main_typ, accent_color=accent, width_pt=usable_mm * 72 / 25.4)
+    # Prevent orphaned CJK closing punctuation immediately after inline Typst math
+    _in_fence = False
+    _glued_lines = []
+    for _ln in main_typ.splitlines():
+        if _ln.lstrip().startswith("```"):
+            _in_fence = not _in_fence
+        elif not _in_fence:
+            _ln = re.sub(
+                r"(?<!\\)(?<!\$)(\$[^$\n\s](?:[^$\n]*?[^$\n\s])?\$)(?=[，。；：！？、）》」』】])",
+                r"\1#sym.wj",
+                _ln,
+            )
+        _glued_lines.append(_ln)
+    main_typ = "\n".join(_glued_lines)
 
     # Optional cover page (no header/footer, clean centered academic/formal cover)
     cover_block_typ = ""
@@ -839,7 +853,7 @@ def build_pdf(
   }}
   it
 }}
-#show table: set text(size: 9.6pt, fill: black)
+#show table: set text(size: 9.6pt, fill: black, top-edge: 0.8em, bottom-edge: -0.2em)
 #show table: set par(first-line-indent: 0pt, leading: 0.82em, justify: false)
 #show table.cell.where(y: 0): set text(font: {heading_fonts}, weight: "bold", fill: {accent})
 
