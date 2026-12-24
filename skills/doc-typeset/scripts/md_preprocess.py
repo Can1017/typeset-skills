@@ -148,9 +148,14 @@ def preprocess_admonitions_md(md_text: str, style="surface") -> str:
             out.append("\nCNDOCPAGEBREAKTOKEN\n\n")
             i += 1
             continue
-        m = (not in_fence) and re.match(r"^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$", stripped)
+        m = (not in_fence) and re.match(
+            r"^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \t]+(.*))?$",
+            stripped,
+            re.I,
+        )
         if m:
-            kind = m.group(1)
+            kind = m.group(1).upper()
+            inline = (m.group(2) or "").strip()
             # Collect subsequent quoted lines belonging to this alert
             body_lines: List[str] = []
             i += 1
@@ -159,10 +164,16 @@ def preprocess_admonitions_md(md_text: str, style="surface") -> str:
                 body_lines.append(cleaned)
                 i += 1
             body = "".join(body_lines).strip()
-            if style=="plain":
-                out.append(f"\n{body}\n\n")
+            if inline and body:
+                title = inline if ("**" in inline or "__" in inline) else f"**{inline}**"
+                content = f"{title}  \n{body}"
             else:
-                out.append(f"\n> ADMONITIONTAG{kind} {body}\n")
+                content = inline or body
+            if style == "plain":
+                out.append(f"\n{content}\n\n")
+            else:
+                quoted = "\n> ".join(content.splitlines())
+                out.append(f"\n> ADMONITIONTAG{kind} {quoted}\n\n")
         else:
             out.append(lines[i])
             i += 1
