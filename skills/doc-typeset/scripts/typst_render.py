@@ -445,9 +445,28 @@ def build_pdf(
         if not use_highlight:
             pandoc_cmd.insert(-2, "--syntax-highlighting=none")
         manifest = Path(folder) / "images"
-        subprocess.run(pandoc_cmd, check=True, env=dict(os.environ, TYPESET_IMAGE_MANIFEST=str(manifest)))
+        link_manifest = Path(folder) / "links"
+        subprocess.run(
+            pandoc_cmd,
+            check=True,
+            env=dict(
+                os.environ,
+                TYPESET_IMAGE_MANIFEST=str(manifest),
+                TYPESET_LINK_MANIFEST=str(link_manifest),
+            ),
+        )
         images = manifest.read_bytes().decode("utf-8").split("\0") if manifest.is_file() else []
+        links = link_manifest.read_bytes().decode("utf-8").split("\0") if link_manifest.is_file() else []
         raw_typ = body_typ.read_text(encoding="utf-8")
+
+    # Resolve AST-captured relative local file links to file:/// URIs so macOS Preview does not throw -50.
+    for token, orig_target in zip(links[::2], links[1::2]):
+        if not token:
+            continue
+        path_part = unquote(orig_target.split("#", 1)[0])
+        candidate = (input_md.parent / path_part).resolve() if path_part else None
+        resolved = candidate.as_uri() if (candidate is not None and candidate.exists()) else escape_typst_str(orig_target)
+        raw_typ = raw_typ.replace(token, resolved)
 
     if crossrefs:
         # Pandoc precedes labeled spans with a zero-width space.

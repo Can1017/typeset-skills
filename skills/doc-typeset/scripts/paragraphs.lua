@@ -55,6 +55,26 @@ function Image(el)
   return el
 end
 
+-- Record relative local file links from AST so typst_render.py can convert
+-- existing paths into file:/// URIs (avoiding macOS Preview OSStatus -50).
+local link_count = 0
+function Link(el)
+  local manifest = os.getenv("TYPESET_LINK_MANIFEST")
+  local target = el.target or ""
+  if FORMAT ~= "typst" or not manifest or target == ""
+      or target:match("^#") or target:match("^//")
+      or target:match("^%a[%w+.-]*:") then
+    return
+  end
+  link_count = link_count + 1
+  local token = "TYPESETLOCALLINK" .. link_count .. "END"
+  local file = assert(io.open(manifest, "ab"))
+  file:write(token, "\0", target, "\0")
+  file:close()
+  el.target = token
+  return el
+end
+
 -- Tag only whole paragraphs. Do not rewrite code, table cells, links or inline markup.
 function Pandoc(doc)
   for _,b in ipairs(doc.blocks) do
