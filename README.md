@@ -4,7 +4,7 @@
 
 | Skill | 定位与适用场景 | 交付成品 | 核心质量闭环 | 独立文档 |
 |---|---|---|---|---|
-| **`doc-typeset`** | 报告、论文、讲义、试卷、方案撰写与排版；范文版式借用、Word 原生修订批注读写与表单填充 | Markdown · **PDF** · **Word (DOCX)** | `check_draft.py` → `build_doc.py`（自动 Mermaid 转图）→ `office_check.py` → `inspect_pdf.py --sheet --zh-lines` | [doc-typeset/README.md](skills/doc-typeset/README.md) · [SKILL.md](skills/doc-typeset/SKILL.md) |
+| **`doc-typeset`** | 报告、论文、讲义、试卷、方案与**个人简历（`preset: resume`）**撰写与排版；范文版式借用、Word 原生修订批注读写与表单填充 | Markdown · **PDF** · **Word (DOCX)** | `check_draft.py` → `build_doc.py`（自动 Mermaid 转图）→ `office_check.py` → `inspect_pdf.py --sheet --zh-lines` | [doc-typeset/README.md](skills/doc-typeset/README.md) · [SKILL.md](skills/doc-typeset/SKILL.md) |
 | **`ppt-typeset`** | 课程汇报、学术答辩与技术分享 PPT 制作、母版继承、SVG 原生矢量编译、保留页修订与多稿合并 | 原生可编辑 **PowerPoint (.pptx)** | `check_pptx.py` → `inspect_pptx.py --sheet`（本机 PowerPoint / LibreOffice 实渲、避头尾与字体回退审计） | [ppt-typeset/README.md](skills/ppt-typeset/README.md) · [SKILL.md](skills/ppt-typeset/SKILL.md) |
 
 ---
@@ -163,7 +163,7 @@ bash install.sh ppt-typeset
 
 ## 效果示例与进阶文档
 
-- **文档排版（`doc-typeset`）**：[完整使用说明](skills/doc-typeset/README.md) · [样张与实渲染预览](skills/doc-typeset/docs/examples.md) · [模板与表单指南](skills/doc-typeset/references/template_workflow.md)
+- **文档排版（`doc-typeset`）**：[完整使用说明](skills/doc-typeset/README.md) · [简历排版指南](skills/doc-typeset/references/resume.md) · [样张与实渲染预览](skills/doc-typeset/docs/examples.md) · [模板与表单指南](skills/doc-typeset/references/template_workflow.md)
 - **PPT 制作（`ppt-typeset`）**：[使用说明和 PowerPoint 实测图](skills/ppt-typeset/README.md) · [套版与局部修订](skills/ppt-typeset/references/workflows.md) · [版式与去 AI 味指南](skills/ppt-typeset/references/design_and_layout.md) · [PowerPoint 中文排错与增量修订手册](skills/ppt-typeset/references/pptx_cn_pitfalls.md)
 
 ## 分工与回归评测

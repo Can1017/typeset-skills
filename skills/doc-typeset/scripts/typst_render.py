@@ -297,8 +297,9 @@ def build_pdf(
     numbering_opt: str = "auto",
     cover_opt: str = "auto",
     highlight_opt: str = "auto",
-    margin_tb: float = 28.0,
-    margin_lr: float = 30.0,
+    resume_style: str = "auto",
+    margin_tb: Optional[float] = None,
+    margin_lr: Optional[float] = None,
     layout=None,
     citation_args=(),
     crossrefs=False,
@@ -349,12 +350,17 @@ def build_pdf(
         numbering_opt=numbering_opt,
         cover_opt=cover_opt,
         highlight_opt=highlight_opt,
+        resume_style_opt=resume_style,
     )
     eff_preset = str(opts["preset"])
     eff_mode = str(opts["mode"])
     eff_theme = str(opts["theme"])
     eff_font_pack = str(opts["font_pack"])
     eff_callout_style = str(opts["callout_style"])
+    eff_resume_style = str(opts["resume_style"])
+    is_resume = eff_preset == "resume" and not layout
+    eff_margin_tb = margin_tb if margin_tb is not None else (13.0 if eff_preset == "resume" else 28.0)
+    eff_margin_lr = margin_lr if margin_lr is not None else (15.0 if eff_preset == "resume" else 30.0)
     fp = FONT_PACKS[eff_font_pack]
     body_fonts = _prepend_typst_font(meta.get("body_font", ""), fp["body"])
     heading_fonts = _prepend_typst_font(meta.get("heading_font", ""), fp["heading"])
@@ -375,7 +381,7 @@ def build_pdf(
     profile = layout or {}
     page = profile.get("page", {})
     page_typ = 'paper: "a4"' if not page else f'width: {page["width"]}mm, height: {page["height"]}mm'
-    margins = (f"left: {margin_lr}mm, right: {margin_lr}mm, top: {margin_tb}mm, bottom: {margin_tb}mm"
+    margins = (f"left: {eff_margin_lr}mm, right: {eff_margin_lr}mm, top: {eff_margin_tb}mm, bottom: {eff_margin_tb}mm"
                if not page else ", ".join(f"{k}: {page[k]}mm" for k in ("left","right","top","bottom")))
     body_style = profile.get("body", {})
     leading = "1.30em"
@@ -548,7 +554,50 @@ def build_pdf(
     )
 
     # Source / note paragraphs are tagged in the Pandoc AST before Typst serialization.
-    usable_mm = (page["width"] - page["left"] - page["right"]) if page else 210 - 2 * margin_lr
+    usable_mm = (page["width"] - page["left"] - page["right"]) if page else 210 - 2 * eff_margin_lr
+    photo_info = None
+    if is_resume:
+        from resume_render import build_resume_typst
+        full_typ, photo_info = build_resume_typst(
+            main_typ=main_typ,
+            meta=meta,
+            doc_title=doc_title,
+            doc_sub=doc_sub,
+            doc_org=doc_org,
+            doc_author=doc_author,
+            doc_date=doc_date,
+            resume_style=eff_resume_style,
+            theme=eff_theme,
+            body_fonts=body_fonts,
+            heading_fonts=heading_fonts,
+            code_fonts=code_fonts,
+            math_fonts=math_fonts,
+            margin_tb=margin_tb,
+            margin_lr=margin_lr,
+            input_dir=input_md.parent,
+            compact=compact,
+        )
+        with tempfile.TemporaryDirectory(prefix="typeset-assets-") as td:
+            assets = Path(td)
+            for name, ref in zip(images[::2], images[1::2]):
+                if not re.fullmatch(r"asset-\d+(?:\.[a-zA-Z0-9]+)?", name):
+                    raise ValueError("Invalid temporary image name")
+                source = (input_md.parent / unquote(ref)).resolve()
+                if not source.is_file():
+                    raise ValueError(f"Missing local image: {ref}")
+                shutil.copyfile(source, assets / name)
+            if photo_info is not None:
+                p_name, p_src = photo_info
+                shutil.copyfile(p_src, assets / p_name)
+            extra_fonts = discover_user_font_paths()
+            output_pdf.write_bytes(
+                typst.compile(full_typ.encode("utf-8"), root=str(assets), font_paths=extra_fonts if extra_fonts else None)
+            )
+        print(
+            f"[PDF] Built: {output_pdf} "
+            f"(preset={eff_preset}, resume_style={eff_resume_style}, font_pack={eff_font_pack}, theme={eff_theme})"
+        )
+        return
     main_typ = format_typst_tables(main_typ, accent_color=accent, width_pt=usable_mm * 72 / 25.4)
 
     # Optional cover page (no header/footer, clean centered academic/formal cover)

@@ -31,8 +31,9 @@ def build_docx(
     theme: str = "auto",
     font_pack: str = "auto",
     callout_style: str = "auto",
-    margin_tb: float = 28.0,
-    margin_lr: float = 30.0,
+    resume_style: str = "auto",
+    margin_tb: float | None = None,
+    margin_lr: float | None = None,
     layout=None,
     citation_args=(),
     crossrefs=False,
@@ -55,7 +56,7 @@ def build_docx(
 
     md_text = markdown_text if markdown_text is not None else input_md.read_text(encoding="utf-8")
     meta, md_no_fm = parse_frontmatter(md_text)
-    doc_title = meta.get("title", "").strip() or input_md.stem
+    doc_title = meta.get("title", "").strip() or meta.get("name", "").strip() or input_md.stem
     first_h_m = re.search(r"^#\s+", md_no_fm, re.M)
     pre_h_md = md_no_fm[: first_h_m.start()] if first_h_m else ""
     has_abstract = bool(re.search(r"^\s*(?:\*\*)?摘[\s　]*要(?:\*\*)?[：:]", pre_h_md, re.M))
@@ -75,7 +76,11 @@ def build_docx(
         font_pack_opt=font_pack,
         callout_style_opt=callout_style,
         numbering_opt=numbering_opt, cover_opt=cover_opt, highlight_opt=highlight_opt,
+        resume_style_opt=resume_style,
     )
+    is_resume = opts["preset"] == "resume" and not layout
+    eff_margin_tb = margin_tb if margin_tb is not None else (13.0 if opts["preset"] == "resume" else 28.0)
+    eff_margin_lr = margin_lr if margin_lr is not None else (15.0 if opts["preset"] == "resume" else 30.0)
     eff_theme = str(opts["theme"])
     eff_font_pack = str(opts["font_pack"])
     eff_callout_style = str(opts["callout_style"])
@@ -84,13 +89,19 @@ def build_docx(
     use_header = bool(opts["header"])
     indent = str(opts["indent"]).lower()
     unit = indent[-2:]
-    body_pt = (layout or {}).get("body", {}).get("pt", 12)
+    body_pt = (layout or {}).get("body", {}).get("pt", 9.5 if is_resume else 12)
     indent_pt = float(indent[:-2]) * {"pt": 1, "em": body_pt, "mm": 72/25.4, "cm": 72/2.54, "in": 72}[unit]
 
     business = opts["preset"] in ("brief","decision")
     BLACK = "000000"
     ACCENT = "1E3A5F" if eff_theme == "slate" else BLACK
     if business and eff_theme!="black": ACCENT="135548" if opts["preset"]=="decision" else "173B61"
+    if is_resume and eff_theme != "black" and opts["resume_style"] == "editorial":
+        ACCENT = "135548"
+    if is_resume:
+        raw_acc = meta.get("accent_color", meta.get("accent", "")).strip()
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", raw_acc):
+            ACCENT = raw_acc[1:].upper()
     GRAY_HDR = "333333"
     GRAY_RULE = "94A3B8"
     CODE_BG = "FAFAFA"
@@ -275,14 +286,14 @@ def build_docx(
                 doc_title = primary[0].text or input_md.stem
 
     page = (layout or {}).get("page")
-    printable_mm = page["width"] - page["left"] - page["right"] if page else 210.0 - 2 * margin_lr
+    printable_mm = page["width"] - page["left"] - page["right"] if page else 210.0 - 2 * eff_margin_lr
     sec0 = d.sections[0]
     sec0.page_width = Mm(210)
     sec0.page_height = Mm(297)
-    sec0.left_margin = sec0.right_margin = Mm(margin_lr)
-    sec0.top_margin = sec0.bottom_margin = Mm(margin_tb)
-    sec0.header_distance = Mm(15)
-    sec0.footer_distance = Mm(15)
+    sec0.left_margin = sec0.right_margin = Mm(eff_margin_lr)
+    sec0.top_margin = sec0.bottom_margin = Mm(eff_margin_tb)
+    sec0.header_distance = Mm(10 if is_resume else 15)
+    sec0.footer_distance = Mm(10 if is_resume else 15)
     sec0.different_first_page_header_footer = True
 
     def cfg_style(name, size, line_mult=1.5, fixed_line=None, before=0, after=0, ch=CH_BODY, en="Times New Roman", bold=False, color=BLACK):
@@ -355,6 +366,23 @@ def build_docx(
                 pf.alignment=A.LEFT
         cfg_style("Heading 1",14,fixed_line=22,before=12,after=5,ch=CH_HEAD,bold=True,color=ACCENT)
         cfg_style("Subtitle",11,fixed_line=17,after=8,ch=CH_BODY,color=GRAY_HDR)
+    if is_resume:
+        for nm in ("Normal","Body Text","First Paragraph","Compact"):
+            if nm in d.styles:
+                st = d.styles[nm]
+                set_font(st, 9.5, ch=CH_BODY, color="1F2937")
+                pf = st.paragraph_format
+                pf.line_spacing = Pt(13.8)
+                pf.line_spacing_rule = LS.AT_LEAST
+                pf.space_before = Pt(0)
+                pf.space_after = Pt(2)
+                pf.first_line_indent = Pt(0)
+                pf.alignment = A.LEFT
+        cfg_style("Title", 18, fixed_line=23, before=0, after=2, ch=CH_HEAD, bold=True, color=ACCENT)
+        cfg_style("Subtitle", 10, fixed_line=14, before=0, after=3, ch=CH_BODY, color=GRAY_HDR)
+        cfg_style("Heading 1", 11.2, fixed_line=16, before=8, after=3, ch=CH_HEAD, bold=True, color=ACCENT)
+        cfg_style("Heading 2", 9.8, fixed_line=14, before=5, after=1.5, ch=CH_HEAD, bold=True, color="111827")
+        cfg_style("Heading 3", 9.4, fixed_line=13.5, before=3.5, after=1, ch=CH_HEAD, bold=True, color=GRAY_HDR)
     headings_for_toc: List[Tuple[int, str, str]] = []
     first_h1 = None
     bm_id = max([99] + [int(n.get(qn("w:id"))) for n in d.element.xpath("//w:bookmarkStart")]) + 1
@@ -389,10 +417,42 @@ def build_docx(
                     break
         return match
 
+    if is_resume and d.paragraphs:
+        r_name = meta.get("name", "").strip() or doc_title
+        r_role = meta.get("role", meta.get("target", "")).strip() or meta.get("subtitle", "").strip()
+        r_contacts = [
+            v.strip() for v in (
+                meta.get("phone", meta.get("tel", "")),
+                meta.get("email", meta.get("mail", "")),
+                meta.get("github", ""),
+                meta.get("website", meta.get("blog", meta.get("homepage", ""))),
+                meta.get("linkedin", ""),
+                meta.get("location", meta.get("city", "")),
+                meta.get("availability", meta.get("status", "")),
+            ) if v and v.strip()
+        ]
+        header_align = A.CENTER if opts["resume_style"] == "classic" else A.LEFT
+        anchor = d.paragraphs[0]
+        if anchor.style.name != "Title":
+            t_p = insert_para_before(anchor, r_name, style="Title")
+            t_p.alignment = header_align
+            t_p.paragraph_format.first_line_indent = Pt(0)
+            if r_role:
+                s_p = insert_para_before(anchor, r_role, style="Subtitle")
+                s_p.alignment = header_align
+                s_p.paragraph_format.first_line_indent = Pt(0)
+        if r_contacts:
+            c_p = insert_para_before(anchor, "  |  ".join(r_contacts), style="Normal")
+            c_p.alignment = header_align
+            c_p.paragraph_format.first_line_indent = Pt(0)
+            c_p.paragraph_format.space_after = Pt(4)
+            for run in c_p.runs:
+                set_font(run, 8.8, ch=CH_BODY, color=GRAY_HDR)
+
     for p in list(d.paragraphs[:8]):
         txt = p.text.strip()
         if p.style.name in ("Title", "Subtitle", "Author", "Date"):
-            p.alignment = A.LEFT if business else A.CENTER
+            p.alignment = A.CENTER if (is_resume and opts["resume_style"] == "classic") else (A.LEFT if (business or is_resume) else A.CENTER)
             p.paragraph_format.first_line_indent = Pt(0)
             set_para_border(p)
         elif has_abstract and re.match(r"^摘[\s　]*要[：:]", txt):
@@ -508,12 +568,12 @@ def build_docx(
         sectPr0.append(new_el("pgSz", w=str(int(Mm(210).twips)), h=str(int(Mm(297).twips))))
         sectPr0.append(new_el(
             "pgMar",
-            top=str(int(Mm(margin_tb).twips)),
-            bottom=str(int(Mm(margin_tb).twips)),
-            left=str(int(Mm(margin_lr).twips)),
-            right=str(int(Mm(margin_lr).twips)),
-            header=str(int(Mm(15).twips)),
-            footer=str(int(Mm(15).twips)),
+            top=str(int(Mm(eff_margin_tb).twips)),
+            bottom=str(int(Mm(eff_margin_tb).twips)),
+            left=str(int(Mm(eff_margin_lr).twips)),
+            right=str(int(Mm(eff_margin_lr).twips)),
+            header=str(int(Mm(10 if is_resume else 15).twips)),
+            footer=str(int(Mm(10 if is_resume else 15).twips)),
             gutter="0",
         ))
         sectPr0.append(new_el("pgNumType", fmt="upperRoman", start="1"))
@@ -601,7 +661,10 @@ def build_docx(
         if sn == "Heading 1":
             pf.keep_with_next = True
             pf.first_line_indent = Pt(0)
-            set_para_border(p)
+            if is_resume:
+                set_para_border(p, bottom={"sz": 8 if opts["resume_style"] == "classic" else 6, "space": 2, "color": ACCENT})
+            else:
+                set_para_border(p)
             if txt == "附录":
                 pf.page_break_before = True
             continue
@@ -765,17 +828,18 @@ def build_docx(
         hr = hp.add_run(doc_title)
         set_font(hr, 9.5, ch=CH_BODY, color=GRAY_HDR)
 
-    for section in list(d.sections)[int(bool(opts["cover"])):]:
-        section.footer.is_linked_to_previous = False
-        footers = [section.footer]
-        if section.different_first_page_header_footer:
-            section.first_page_footer.is_linked_to_previous = False
-            footers.append(section.first_page_footer)
-        for footer in footers:
-            fp = footer.paragraphs[0]
-            fp.alignment = A.CENTER
-            fp.paragraph_format.first_line_indent = Pt(0)
-            add_page_field(fp)
+    if not is_resume:
+        for section in list(d.sections)[int(bool(opts["cover"])):]:
+            section.footer.is_linked_to_previous = False
+            footers = [section.footer]
+            if section.different_first_page_header_footer:
+                section.first_page_footer.is_linked_to_previous = False
+                footers.append(section.first_page_footer)
+            for footer in footers:
+                fp = footer.paragraphs[0]
+                fp.alignment = A.CENTER
+                fp.paragraph_format.first_line_indent = Pt(0)
+                add_page_field(fp)
 
     for el in d.element.xpath("//w:footnotePr/w:numRestart"):
         el.set(qn("w:val"), "continuous")

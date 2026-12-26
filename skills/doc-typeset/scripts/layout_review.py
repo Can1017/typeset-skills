@@ -53,7 +53,7 @@ def _same_title(printed, heading):
     return clean(printed).endswith(clean(heading))
 
 
-def body(path):
+def body(path, *, crop_margins=True):
     """Ignore changed TOC folios only for a complete, verified sequence of jumps."""
     with pymupdf.open(path) as doc:
         outline = [
@@ -81,9 +81,12 @@ def body(path):
             for line in (line for block in lines for line in block.get("lines", [])):
                 _, y, _, bottom = line["bbox"]
                 text = "".join(span["text"] for span in line["spans"])
-                if bottom <= page.rect.height * 0.08 or y >= page.rect.height * 0.92:
-                    continue
                 raw = re.sub(r"\s+", "", text)
+                if crop_margins:
+                    if bottom <= page.rect.height * 0.08 or y >= page.rect.height * 0.92:
+                        continue
+                elif y >= page.rect.height * 0.94 and re.fullmatch(r"\d+/\d+", raw):
+                    continue
                 # A single TOC link can span multiple lines. Group by link bounds
                 # and retain every original character except the verified folio.
                 if outline:
@@ -194,6 +197,7 @@ def balance(
     section_trial=None,
     target_pages=None,
     on_accept=None,
+    crop_margins=True,
 ):
     score, report = metrics(pdf, target_pages=target_pages)
     if not any(score[:4]):
@@ -218,7 +222,7 @@ def balance(
             or trial["links"] < report["links"]
         ):
             reason = "链接减少"
-        elif body(pdf) != body(candidate):
+        elif body(pdf, crop_margins=crop_margins) != body(candidate, crop_margins=crop_margins):
             reason = "正文、图像、链接或大纲存在差异"
         else:
             candidate.replace(pdf)
@@ -252,7 +256,7 @@ def balance(
                     and risks(trial) <= risks(report)
                     and trial["internal_links"] >= report["internal_links"]
                     and trial["links"] >= report["links"]
-                    and body(pdf) == body(candidate)
+                    and body(pdf, crop_margins=crop_margins) == body(candidate, crop_margins=crop_margins)
                 ):
                     before_pages = report["total"]
                     candidate.replace(pdf)

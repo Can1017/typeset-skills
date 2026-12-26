@@ -74,7 +74,7 @@ uv run scripts/build_doc.py examples/lesson.md -o out/lesson
 title: 《算法分析与设计》核心考点精讲
 author: 课程复习整理
 date: 2026-12-18
-preset: notes           # auto | notes | academic | tech | exam | memo | brief | decision
+preset: notes           # auto | notes | academic | tech | exam | memo | brief | decision | resume
 font_pack: editorial    # auto | classic | editorial | modern | book | wenkai
 callout_style: surface  # auto | plain | lead | surface | hanging | rule | frame | leftbar
 toc: true
@@ -169,6 +169,7 @@ Markdown 使用标准 `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `
 | [模板与固定表单](references/template_workflow.md) | 从 Word / PDF 范文提取版式、命名模板管理与 `fill_docx.py` 填表 |
 | [高级功能与验收](references/advanced.md) | 多版预览、`--balance` 智能分页、Word 原生导出、交叉引用与成品核验 |
 | [日常写作与排错](references/daily_writing.md) | 作业要求核对（`review_writing.py`）、润色比对与 [Typst 中文排错表](references/typst_cn_pitfalls.md) |
+| [简历排版指南](references/resume.md) | `preset: resume` 三套内置版式、YAML 联系字段、证件照、单页控页与对比预览 |
 | [自动化测试](docs/testing.md) | 端到端场景测试说明与完整参数（`uv run scripts/build_doc.py --help`） |
 
 
@@ -205,3 +206,19 @@ uv run scripts/build_doc.py examples/approval.md --preset decision -o out/approv
 ```
 
 论文和简报的样张见[写作实例](docs/examples.md)，模板流程见[模板与表单](references/template_workflow.md)。
+
+## 个人简历（`preset: resume`）
+
+内置 `classic`（经典居中）、`modern`（现代左对齐）、`editorial`（瑞士双栏网格）三套 Typst 简历版式，默认 A4 单页、可点击链接与等宽数字日期，同步输出可编辑 DOCX。完整字段与用法见[简历排版指南](references/resume.md)。
+
+```bash
+# 一键横向对比三套版式
+uv run scripts/build_doc.py examples/resume_ai_intern.md --preset resume \
+  --compare style:classic,style:modern,style:editorial --preview out/resume-compare.png
+
+# 指定瑞士双栏网格样式并严格控页 1 页
+uv run scripts/build_doc.py examples/resume_ai_intern.md --preset resume --resume-style editorial \
+  --balance --target-pages 1 --strict-pages --format pdf -o out/resume-editorial
+```
+
+[![doc-typeset 三套简历版式实渲染对比](docs/previews/resume_compare.png)](docs/previews/resume_compare.png)

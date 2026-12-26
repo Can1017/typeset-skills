@@ -30,6 +30,7 @@ from doc_config import (  # noqa: F401
     MATH_FONTS,
     PRESETS,
     QUOTE_FONTS,
+    RESUME_STYLES,
     _parse_simple_yaml,
     _prepend_typst_font,
     bool_opt,
@@ -71,7 +72,9 @@ def main():
     ap.add_argument("-o", "--output", help="输出文件路径（不含扩展名或含 .pdf/.docx；默认同目录同名）")
     ap.add_argument("--format", choices=("pdf", "docx", "both"), default="both", help="导出格式（默认 both）")
     ap.add_argument("--preset", choices=("auto", *PRESETS), default="auto",
-                    help="文档类别预设（academic 论文 / tech 技术方案 / notes 课程讲义 / exam 试卷 / memo 备忘 / brief 商务简报 / decision 审批简报）")
+                    help="文档类别预设（academic 论文 / tech 技术方案 / notes 课程讲义 / exam 试卷 / memo 备忘 / brief 商务简报 / decision 审批简报 / resume 个人简历）")
+    ap.add_argument("--resume-style", choices=("auto", *RESUME_STYLES), default="auto",
+                    help="简历版式风格（preset=resume 时生效）：classic 经典居中 / modern 现代左对齐 / editorial 瑞士双栏网格")
     ap.add_argument("--mode", choices=("auto", "doc", "academic"), default="auto",
                     help="文档模式：auto（有摘要自动启用论文模式，否则通用文档）、doc、academic")
     ap.add_argument("--toc", choices=("auto", "on", "off"), default="auto", help="是否生成可点击目录（默认 auto）")
@@ -85,8 +88,8 @@ def main():
                     help="字体方案：auto（随预设）、classic（经典国标）、editorial（思源宋+思源黑）、modern（全思源黑）、book（典雅全衬线）、wenkai（霞鹜文楷笔记）")
     ap.add_argument("--callout-style", choices=("auto", *CALLOUT_STYLES), default="auto",
                     help="提示块样式：auto 按文体选择、plain、lead、surface、hanging、rule、frame、leftbar")
-    ap.add_argument("--margin-tb", type=float, default=28.0, help="上下页边距 mm（默认 28）")
-    ap.add_argument("--margin-lr", type=float, default=30.0, help="左右页边距 mm（默认 30）")
+    ap.add_argument("--margin-tb", type=float, default=None, help="上下页边距 mm（默认 28，简历预设 13）")
+    ap.add_argument("--margin-lr", type=float, default=None, help="左右页边距 mm（默认 30，简历预设 15）")
     ap.add_argument("--bibliography", type=Path, help="使用本地 BibTeX、BibLaTeX 或 CSL JSON 文献库解析 [@key]")
     ap.add_argument("--citation-style", choices=("numeric","author-date"), help="顺序编码，或 Pandoc 默认著者年份制。院系指定格式用 --csl")
     ap.add_argument("--csl", type=Path, help="与 --bibliography 一起使用的本地 CSL 引用样式")
@@ -222,8 +225,11 @@ def main():
             if not ref.is_file():
                 ap.error(f"找不到参考模板 {ref}")
             layout = extract(ref, deep=args.deep_template, style_map=json.loads(args.style_map.read_text(encoding="utf-8-sig")) if args.style_map else None)
-            page = dict(width=210, height=297, left=args.margin_lr, right=args.margin_lr,
-                        top=args.margin_tb, bottom=args.margin_tb)
+            page = dict(width=210, height=297,
+                        left=30.0 if args.margin_lr is None else args.margin_lr,
+                        right=30.0 if args.margin_lr is None else args.margin_lr,
+                        top=28.0 if args.margin_tb is None else args.margin_tb,
+                        bottom=28.0 if args.margin_tb is None else args.margin_tb)
             page.update(layout["page"])
             if page["width"]-page["left"]-page["right"]<40 or page["height"]-page["top"]-page["bottom"]<40:
                 ap.error("模板可用版心小于 40 mm")
@@ -248,6 +254,7 @@ def main():
             ("theme", "theme"),
             ("font_pack", "font_pack"),
             ("callout_style", "callout_style"),
+            ("resume_style", "resume_style"),
             ("indent", "indent"),
             ("toc", "toc"),
             ("cover", "cover"),
@@ -319,6 +326,7 @@ def main():
         theme=args.theme,
         font_pack=args.font_pack,
         callout_style=args.callout_style,
+        resume_style=args.resume_style,
         numbering_opt=args.numbering,
         cover_opt=args.cover,
         highlight_opt=args.highlight,
@@ -331,6 +339,13 @@ def main():
         build_pdf(in_md, dest, **options)
         if args.balance and args.balance_scope != "locked":
             from layout_review import balance
+            is_resume_preset = args.preset == "resume" or (
+                args.preset == "auto"
+                and (
+                    meta_early.get("preset", "").strip().lower() == "resume"
+                    or bool(meta_early.get("resume_style", meta_early.get("resume-style", "")).strip())
+                )
+            )
             sec_texts = None if layout else _split_md_pagebreak_sections(raw)
             balance(
                 dest,
@@ -345,6 +360,7 @@ def main():
                     else None
                 ),
                 target_pages=args.target_pages,
+                crop_margins=not is_resume_preset,
             )
 
     with ExitStack() as resources:
@@ -385,6 +401,11 @@ def main():
                 from layout_review import gallery
                 def variant_pdf(index,name):
                     dest = Path(folder) / f"variant{index}.pdf"
+                    if name.startswith("style:") and name.split(":", 1)[1].strip() in RESUME_STYLES:
+                        style_name = name.split(":", 1)[1].strip()
+                        eff_p = "resume" if options["preset"] == "auto" else options["preset"]
+                        build_pdf(in_md, dest, **dict(options, preset=eff_p, resume_style=style_name))
+                        return dest, f"resume: {style_name}"
                     if name in FONT_PACKS:
                         build_pdf(in_md, dest, **dict(options, font_pack=name))
                         return dest, name
@@ -392,8 +413,11 @@ def main():
                         profile = extract(reference(name))
                     except (OSError, ValueError, BadZipFile, ParseError, KeyError) as e:
                         ap.error(f"第 {index+1} 个模板无法使用 {e}")
-                    dims = dict(width=210, height=297, left=args.margin_lr, right=args.margin_lr,
-                                top=args.margin_tb, bottom=args.margin_tb)
+                    dims = dict(width=210, height=297,
+                                left=30.0 if args.margin_lr is None else args.margin_lr,
+                                right=30.0 if args.margin_lr is None else args.margin_lr,
+                                top=28.0 if args.margin_tb is None else args.margin_tb,
+                                bottom=28.0 if args.margin_tb is None else args.margin_tb)
                     dims.update(profile["page"])
                     if min(dims["width"]-dims["left"]-dims["right"],dims["height"]-dims["top"]-dims["bottom"])<40:
                         ap.error("模板可用版心小于 40 mm")

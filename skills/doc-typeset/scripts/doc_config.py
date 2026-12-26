@@ -109,6 +109,7 @@ ADMONITION_META = {
 }
 
 CALLOUT_STYLES = ("plain", "lead", "surface", "hanging", "rule", "frame", "leftbar")
+RESUME_STYLES = ("classic", "modern", "editorial")
 
 # Genre presets following authoritative publishing standards:
 #   - academic: GB/T 7713.1 & university thesis / formal research report (pure black, 2em CJK indent, TOC)
@@ -178,6 +179,19 @@ PRESETS: Dict[str, Dict[str, object]] = {
 
 PRESETS["brief"] = {**PRESETS["memo"], "indent": "0pt", "header": False, "callout_style": "lead"}
 PRESETS["decision"] = {**PRESETS["brief"], "callout_style": "lead"}
+PRESETS["resume"] = {
+    "mode": "doc",
+    "theme": "slate",
+    "font_pack": "modern",
+    "indent": "0pt",
+    "toc": False,
+    "cover": False,
+    "numbering": False,
+    "highlight": False,
+    "header": False,
+    "callout_style": "lead",
+    "resume_style": "modern",
+}
 
 
 def resolve_options(
@@ -197,14 +211,30 @@ def resolve_options(
     numbering_opt: str = "auto",
     cover_opt: str = "auto",
     highlight_opt: str = "auto",
+    resume_style_opt: str = "auto",
 ) -> Dict[str, object]:
     """Resolve effective typography options with clear precedence: CLI > YAML > Preset > Smart Auto."""
     eff_preset = (preset_opt if preset_opt != "auto" else meta.get("preset", "auto")).strip().lower()
-    if eff_preset=="auto" and re.search(r"决策简报|审批简报|立项申请|审批备忘录",doc_title):
+    fm_rs = meta.get("resume_style", meta.get("resume-style", "")).strip().lower()
+    if eff_preset == "auto" and (
+        fm_rs or re.search(r"个人简历|求职简历|求职履历", doc_title)
+    ):
+        eff_preset = "resume"
+    elif eff_preset=="auto" and re.search(r"决策简报|审批简报|立项申请|审批备忘录",doc_title):
         eff_preset="decision"
     elif eff_preset=="auto" and re.search(r"运营简报|商务简报|项目周报|月度简报",doc_title):
         eff_preset="brief"
     pdef = PRESETS.get(eff_preset, {})
+
+    # resume_style
+    if resume_style_opt != "auto":
+        eff_resume_style = resume_style_opt.strip().lower()
+    elif fm_rs and fm_rs != "auto":
+        eff_resume_style = fm_rs
+    else:
+        eff_resume_style = str(pdef.get("resume_style", "modern"))
+    if eff_resume_style not in RESUME_STYLES:
+        raise ValueError(f"无效的简历样式 `{eff_resume_style}`，可选: {', '.join(RESUME_STYLES)}")
 
     # mode
     if mode_opt != "auto":
@@ -221,6 +251,8 @@ def resolve_options(
         eff_theme = theme_opt
     elif meta.get("theme") and meta["theme"].lower() != "auto":
         eff_theme = meta["theme"].lower()
+    elif eff_preset == "resume":
+        eff_theme = "black" if eff_resume_style == "classic" else "slate"
     elif pdef.get("theme"):
         eff_theme = str(pdef["theme"])
     else:
@@ -232,6 +264,8 @@ def resolve_options(
         eff_font_pack = font_pack_opt
     elif fm_fp and fm_fp != "auto":
         eff_font_pack = fm_fp
+    elif eff_preset == "resume":
+        eff_font_pack = "editorial" if eff_resume_style == "editorial" else "modern"
     elif pdef.get("font_pack"):
         eff_font_pack = str(pdef["font_pack"])
     else:
@@ -331,6 +365,7 @@ def resolve_options(
         "numbering": use_numbering,
         "cover": use_cover,
         "highlight": use_highlight,
+        "resume_style": eff_resume_style,
     }
 
 
