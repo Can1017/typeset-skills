@@ -157,7 +157,7 @@ def test_resume_black_theme_and_invalid_accent(tmp_path: Path) -> None:
         assert len(doc) == 1
         assert len(doc[0].get_images()) >= 1
         txt = doc[0].get_text()
-        assert "求职意向" in txt and "电子邮箱" in txt
+        assert "林知行" in txt and "AI 应用开发实习生" in txt and "zhixing.lin@example.edu.cn" in txt
         uris = [lnk.get("uri", "") for lnk in doc[0].get_links() if lnk.get("uri")]
         assert any(u.startswith("mailto:") for u in uris)
 

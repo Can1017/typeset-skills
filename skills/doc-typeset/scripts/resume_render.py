@@ -145,81 +145,6 @@ def _format_contact_items(meta: Dict[str, str], doc_org: str, doc_author: str, d
     return items
 
 
-def _format_contact_pairs(
-    meta: Dict[str, str],
-    doc_sub: str,
-    doc_org: str,
-    doc_author: str,
-    doc_date: str,
-) -> List[Tuple[str, str]]:
-    """Build ordered `(label, typst_value)` pairs for the 2-column basic-info grid."""
-    pairs: List[Tuple[str, str]] = []
-
-    def add_link(label: str, url: str, text: str) -> None:
-        safe_url = escape_typst_str(url)
-        pairs.append((label, f'#link("{safe_url}")[{typ_literal(text)}]'))
-
-    def add_text(label: str, text: str) -> None:
-        pairs.append((label, typ_literal(text)))
-
-    role = meta.get("role", meta.get("target", "")).strip() or doc_sub
-    if role:
-        add_text("求职意向", role)
-
-    phone = meta.get("phone", meta.get("tel", "")).strip()
-    if phone:
-        add_text("电　　话", phone)
-
-    email = meta.get("email", meta.get("mail", "")).strip()
-    if email:
-        add_link("电子邮箱", _normalize_url(email, "mailto:"), email)
-
-    github = meta.get("github", "").strip()
-    if github:
-        url = _normalize_url(github if "/" in github or "." in github else f"github.com/{github}")
-        add_link("GitHub", url, _display_url(url))
-
-    website = (
-        meta.get("website", "").strip()
-        or meta.get("blog", "").strip()
-        or meta.get("homepage", "").strip()
-    )
-    if website:
-        url = _normalize_url(website)
-        add_link("个人主页", url, _display_url(url))
-
-    linkedin = meta.get("linkedin", "").strip()
-    if linkedin:
-        url = _normalize_url(linkedin if "/" in linkedin or "." in linkedin else f"linkedin.com/in/{linkedin}")
-        add_link("LinkedIn", url, _display_url(url))
-
-    birthday = meta.get("birthday", meta.get("birth", "")).strip()
-    if birthday:
-        add_text("出生年月", birthday)
-
-    wechat = meta.get("wechat", "").strip()
-    if wechat:
-        add_text("微　　信", wechat)
-
-    location = meta.get("location", meta.get("city", "")).strip()
-    if location:
-        add_text("期望地点", location)
-
-    availability = (
-        meta.get("availability", "").strip()
-        or meta.get("status", "").strip()
-    )
-    if availability:
-        add_text("到岗时间", availability)
-
-    if not pairs:
-        for idx, fallback in enumerate((doc_org, doc_author, doc_date)):
-            if fallback and fallback.strip():
-                add_text(["院系机构", "作　　者", "日　　期"][idx], fallback.strip())
-
-    return pairs
-
-
 def _resolve_photo(meta: Dict[str, str], input_dir: Path) -> Optional[Tuple[str, Path]]:
     raw = meta.get("photo", meta.get("avatar", "")).strip()
     if not raw:
@@ -259,7 +184,7 @@ def build_resume_header(
     photo_info = _resolve_photo(meta, input_dir)
 
     name_tracking = "0.08em" if _PURE_CJK_RE.match(name) else "0pt"
-    photo_w, photo_h = ("21mm", "28mm") if compact_level == "compact" else ("23mm", "31mm")
+    photo_w, photo_h = ("18.5mm", "25mm") if compact_level == "compact" else ("20mm", "27mm")
     photo_box = ""
     if photo_info:
         asset_name = photo_info[0]
@@ -390,41 +315,79 @@ def build_resume_header(
 #v({after_gap})"""
         return header, photo_info
 
-    # Default: "modern" — Left-aligned 2-column basic-info grid + optional top-right photo (kodyyu style)
-    pairs = _format_contact_pairs(meta, doc_sub, doc_org, doc_author, doc_date)
+    # Default: "modern" — Clean 2–3 line header (name + role, contacts, optional meta) + optional top-right photo
+    sep = f' #text(fill: rgb("{palette["subtle_rule"]}"))[ · ] '
+    primary_contacts: List[str] = []
+    phone = meta.get("phone", meta.get("tel", "")).strip()
+    if phone:
+        primary_contacts.append(typ_literal(phone))
+    email = meta.get("email", meta.get("mail", "")).strip()
+    if email:
+        primary_contacts.append(f'#link("{escape_typst_str(_normalize_url(email, "mailto:"))}")[{typ_literal(email)}]')
+    github = meta.get("github", "").strip()
+    if github:
+        url = _normalize_url(github if "/" in github or "." in github else f"github.com/{github}")
+        primary_contacts.append(f'#link("{escape_typst_str(url)}")[{typ_literal(_display_url(url))}]')
+    website = (
+        meta.get("website", "").strip()
+        or meta.get("blog", "").strip()
+        or meta.get("homepage", "").strip()
+    )
+    if website:
+        url = _normalize_url(website)
+        primary_contacts.append(f'#link("{escape_typst_str(url)}")[{typ_literal(_display_url(url))}]')
+    linkedin = meta.get("linkedin", "").strip()
+    if linkedin:
+        url = _normalize_url(linkedin if "/" in linkedin or "." in linkedin else f"linkedin.com/in/{linkedin}")
+        primary_contacts.append(f'#link("{escape_typst_str(url)}")[{typ_literal(_display_url(url))}]')
+
+    secondary_info: List[str] = []
+    birthday = meta.get("birthday", meta.get("birth", "")).strip()
+    if birthday:
+        secondary_info.append(typ_literal(birthday))
+    wechat = meta.get("wechat", "").strip()
+    if wechat:
+        secondary_info.append(typ_literal(f"微信 {wechat}"))
+    location = meta.get("location", meta.get("city", "")).strip()
+    if location:
+        secondary_info.append(typ_literal(location))
+    availability = (
+        meta.get("availability", "").strip()
+        or meta.get("status", "").strip()
+    )
+    if availability:
+        secondary_info.append(typ_literal(availability))
+
+    if not primary_contacts and not secondary_info:
+        for fallback in (doc_org, doc_author, doc_date):
+            if fallback and fallback.strip():
+                primary_contacts.append(typ_literal(fallback.strip()))
+
     modern_name_sz = {"normal": "21pt", "gentle": "19.5pt", "compact": "18.5pt"}[compact_level]
-    modern_gap = {"normal": "7.5pt", "gentle": "6pt", "compact": "4.5pt"}[compact_level]
-    info_cells: List[str] = []
-    for label, val in pairs:
-        info_cells.append(
-            f'[#text(font: {heading_fonts}, size: 8.5pt, weight: "medium", fill: rgb("{palette["muted"]}"))[{typ_literal(label + "：")}]]'
-        )
-        info_cells.append(
-            f'[#text(font: {body_fonts}, size: 8.5pt, fill: rgb("{palette["ink"]}"))[{val}]]'
-        )
-    if len(pairs) % 2 == 1:
-        info_cells.extend(["[]", "[]"])
-    info_grid = ""
-    if info_cells:
-        cells_str = ",\n      ".join(info_cells)
-        info_grid = f"""grid(
-      columns: (auto, 1fr, auto, 1fr),
-      column-gutter: (2pt, 12pt, 2pt),
-      row-gutter: 4.5pt,
-      align: left + bottom,
-      {cells_str},
-    )"""
+    modern_gap = {"normal": "5.5pt", "gentle": "4.8pt", "compact": "4.0pt"}[compact_level]
+    role_inline = (
+        f'#h(8pt)#text(font: {heading_fonts}, size: 10pt, weight: "medium", '
+        f'fill: rgb("{palette["muted"]}"))[{typ_literal(role)}]'
+        if role
+        else ""
+    )
     left_items = [
-        f'text(font: {heading_fonts}, size: {modern_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["accent"]}"))[{typ_literal(name)}]'
+        f'[#text(font: {heading_fonts}, size: {modern_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["accent"]}"))[{typ_literal(name)}]{role_inline}]'
     ]
-    if info_grid:
-        left_items.append(info_grid)
+    if primary_contacts:
+        left_items.append(
+            f'[#text(font: {body_fonts}, size: 8.6pt, fill: rgb("{palette["ink"]}"))[{sep.join(primary_contacts)}]]'
+        )
+    if secondary_info:
+        left_items.append(
+            f'[#text(font: {body_fonts}, size: 8.5pt, fill: rgb("{palette["muted"]}"))[{sep.join(secondary_info)}]]'
+        )
     modern_stack = ",\n    ".join(left_items)
     if photo_box:
         header = f"""#grid(
   columns: (1fr, auto),
   column-gutter: 14pt,
-  align: (left + bottom, right + top),
+  align: (left + horizon, right + horizon),
   [#stack(\n    dir: ttb,\n    spacing: {modern_gap},\n    {modern_stack},\n  )],
   [{photo_box}],
 )"""

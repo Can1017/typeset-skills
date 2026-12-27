@@ -7,7 +7,7 @@
 | 样式 | 风格参考 | 视觉特征 | 适用场景 |
 |---|---|---|---|
 | `classic` | `Jake's Resume` / `chicv` / `OrangeX4` | 居中页眉、纯黑高对比全宽细横线、无底色等宽代码标签 | 传统软件工程、外企海投、极简 ATS 优先 |
-| `modern` | `Chinese-resume-template-work` / `RenderCV` | 左对齐姓名 + 双列对齐基本信息栏（可选右上角证件照）、浅蓝（`#3182CE`）或纯黑全宽底线（无前置竖线）、舒展行距、无底框行内代码 | 国内大厂 AI 应用 / 后端 / 全栈开发实习 |
+| `modern` | `Chinese-resume-template-work` / `RenderCV` | 简洁 2–3 行左对齐页眉（姓名 + 意向、联系方式、可选状态）+ 可选右上角证件照（`20mm × 27mm`）、浅蓝（`#3182CE`）或纯黑全宽底线（无前置竖线）、舒展行距、无底框行内代码 | 国内大厂 AI 应用 / 后端 / 全栈开发实习 |
 | `editorial` | `golixp` / 瑞士双栏网格 | 双栏分离页眉、左侧 `26mm` 章节锚点栏 + 右侧内容栏、墨绿（`#135548`）短标线 | 追求高辨识度与杂志感设计、研究/产品工程向 |
 
 ## YAML 头部字段
@@ -25,12 +25,12 @@ website: zhixing.dev
 linkedin: linkedin.com/in/zhixing-lin
 location: 北京 / 上海
 availability: 可实习 4–6 个月 · 每周到岗 5 天
-# birthday: 2005.03       # 可选：出生年月（modern 双列信息栏显示）
-# wechat: wx_id           # 可选：微信号（modern 双列信息栏显示）
+# birthday: 2005.03       # 可选：出生年月（显示于页眉第三行）
+# wechat: wx_id           # 可选：微信号（显示于页眉第三行）
 # theme: black            # 可选：设为 black 切换纯黑白配色
 # accent_color: "#3182CE" # 可选：自定义 6 位十六进制强调色
 # code_chips: false       # 可选：设为 true 为行内反引号技术词加浅灰圆角底块
-# photo: avatar.jpg       # 可选：相对原稿路径或绝对路径的证件照（23mm × 31mm 圆角裁切）
+# photo: avatar.jpg       # 可选：相对原稿路径或绝对路径的证件照（20mm × 27mm 圆角裁切）
 ---
 ```
 

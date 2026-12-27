@@ -6,9 +6,7 @@ role: AI 应用开发实习生
 phone: 138-0000-2026
 email: zhixing.lin@example.edu.cn
 github: github.com/zhixing-lin
-website: zhixing.dev
-location: 北京 / 上海
-availability: 可实习 4–6 个月 · 每周到岗 5 天
+availability: 北京 · 可实习 4–6 个月
 ---
 
 # 教育背景
