@@ -434,7 +434,7 @@ def build_docx(
                 meta.get("availability", meta.get("status", "")),
             ) if v and v.strip()
         ]
-        header_align = A.CENTER if opts["resume_style"] == "classic" else A.LEFT
+        header_align = A.LEFT
         anchor = d.paragraphs[0]
         if anchor.style.name != "Title":
             t_p = insert_para_before(anchor, r_name, style="Title")
@@ -455,7 +455,7 @@ def build_docx(
     for p in list(d.paragraphs[:8]):
         txt = p.text.strip()
         if p.style.name in ("Title", "Subtitle", "Author", "Date"):
-            p.alignment = A.CENTER if (is_resume and opts["resume_style"] == "classic") else (A.LEFT if (business or is_resume) else A.CENTER)
+            p.alignment = A.LEFT if (business or is_resume) else A.CENTER
             p.paragraph_format.first_line_indent = Pt(0)
             set_para_border(p)
         elif has_abstract and re.match(r"^摘[\s　]*要[：:]", txt):

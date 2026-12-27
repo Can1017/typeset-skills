@@ -47,7 +47,7 @@ def test_resume_three_styles(tmp_path: Path) -> None:
             assert len(doc) == 1, f"Expected 1 page for {style}, got {len(doc)}"
             page = doc[0]
             text = page.get_text()
-            for expected in ("林知行", "AI 应用开发实习生", "zhixing.lin@example.edu.cn", "LangGraph", "2023.09"):
+            for expected in ("林知行", "138-0000-2026", "zhixing.lin@example.edu.cn", "LangGraph", "2023.09"):
                 assert expected in text, f"Missing {expected!r} in {style} PDF"
             for leak in ("tsResumeEntry", "tsResumeSub", "tsResumeSection", "tsResumeIntro", "<mcp"):
                 assert leak not in text, f"Leaked markup {leak!r} in {style} PDF"
@@ -144,20 +144,20 @@ def test_resume_balance_fits_one_page(tmp_path: Path) -> None:
 def test_resume_black_theme_and_invalid_accent(tmp_path: Path) -> None:
     photo = tmp_path / "portrait.png"
     Image.new("RGB", (180, 240), (226, 232, 240)).save(photo)
-    draft = tmp_path / "black_modern.md"
+    draft = tmp_path / "classic_photo.md"
     draft.write_text(
         EXAMPLE.read_text(encoding="utf-8").replace(
-            "availability:", f"photo: {photo.name}\navailability:"
+            "email:", f"photo: {photo.name}\nemail:"
         ),
         encoding="utf-8",
     )
-    out = tmp_path / "black_modern"
-    _run(draft, "--preset", "resume", "--resume-style", "modern", "--theme", "black", "--format", "pdf", "-o", out)
+    out = tmp_path / "classic_photo"
+    _run(draft, "--preset", "resume", "--resume-style", "classic", "--theme", "black", "--format", "pdf", "-o", out)
     with pymupdf.open(out.with_suffix(".pdf")) as doc:
         assert len(doc) == 1
         assert len(doc[0].get_images()) >= 1
         txt = doc[0].get_text()
-        assert "林知行" in txt and "AI 应用开发实习生" in txt and "zhixing.lin@example.edu.cn" in txt
+        assert "林知行" in txt and "138-0000-2026" in txt and "zhixing.lin@example.edu.cn" in txt
         uris = [lnk.get("uri", "") for lnk in doc[0].get_links() if lnk.get("uri")]
         assert any(u.startswith("mailto:") for u in uris)
 

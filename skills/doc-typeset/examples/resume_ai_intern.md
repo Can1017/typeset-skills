@@ -1,12 +1,9 @@
 ---
 preset: resume
-resume_style: modern
+resume_style: classic
 name: 林知行
-role: AI 应用开发实习生
 phone: 138-0000-2026
 email: zhixing.lin@example.edu.cn
-github: github.com/zhixing-lin
-availability: 北京 · 可实习 4–6 个月
 ---
 
 # 教育背景

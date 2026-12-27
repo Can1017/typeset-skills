@@ -195,13 +195,13 @@ def build_resume_header(
         )
 
     after_gap = {"normal": "8pt", "gentle": "6pt", "compact": "4.5pt"}[compact_level]
-    name_size = {"normal": "20pt", "gentle": "19pt", "compact": "18pt"}[compact_level]
 
     if style == "classic":
         sep = f' #text(fill: rgb("{palette["subtle_rule"]}"))[ | ] '
         contact_line = sep.join(contacts)
+        classic_name_sz = {"normal": "21pt", "gentle": "19.5pt", "compact": "18.5pt"}[compact_level]
         stack_items = [
-            f'text(font: {heading_fonts}, size: {name_size}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["ink"]}"))[{typ_literal(name)}]'
+            f'text(font: {heading_fonts}, size: {classic_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["ink"]}"))[{typ_literal(name)}]'
         ]
         if role:
             stack_items.append(
@@ -209,23 +209,23 @@ def build_resume_header(
             )
         if contacts:
             stack_items.append(
-                f'text(font: {body_fonts}, size: 8.6pt, fill: rgb("{palette["ink"]}"))[{contact_line}]'
+                f'text(font: {body_fonts}, size: 8.8pt, fill: rgb("{palette["ink"]}"))[{contact_line}]'
             )
         inner_stack = ",\n    ".join(stack_items)
         if photo_box:
             header = f"""#grid(
   columns: (1fr, auto),
-  column-gutter: 12pt,
-  align: (left + horizon, right + top),
-  [#stack(\n    dir: ttb,\n    spacing: 4.5pt,\n    {inner_stack},\n  )],
+  column-gutter: 14pt,
+  align: (left + horizon, right + horizon),
+  [#stack(\n    dir: ttb,\n    spacing: 5.5pt,\n    {inner_stack},\n  )],
   [{photo_box}],
 )
 #v({after_gap})"""
         else:
-            header = f"""#align(center)[
+            header = f"""#block(width: 100%)[
   #stack(
     dir: ttb,
-    spacing: 4.5pt,
+    spacing: 5.5pt,
     {inner_stack},
   )
 ]
