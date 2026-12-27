@@ -38,12 +38,12 @@ def resume_palette(
         },
         "modern": {
             "ink": "#1F2937",
-            "accent": "#1E3A5F",
+            "accent": "#3182CE",
             "muted": "#475569",
-            "rule": "#CBD5E1",
-            "subtle_rule": "#E2E8F0",
+            "rule": "#90CDF4",
+            "subtle_rule": "#CBD5E1",
             "tag_bg": "#F1F5F9",
-            "link": "#1E3A5F",
+            "link": "#2B6CB0",
         },
         "editorial": {
             "ink": "#1F2937",
@@ -351,7 +351,7 @@ def build_resume_header(
 ]"""
     header += f"""
 #v(6.5pt)
-#line(length: 100%, stroke: 0.8pt + rgb("{palette["rule"]}"))
+#line(length: 100%, stroke: 0.75pt + rgb("{palette["rule"]}"))
 #v({after_gap})"""
     return header, photo_info
 
@@ -591,47 +591,47 @@ def build_resume_typst(
     compact_level = "compact" if compact is True else ("gentle" if compact == "gentle" else "normal")
     density = {
         "normal": {
-            "mtb": 14.0,
+            "mtb": 13.5,
             "mlr": 15.0,
             "body_pt": "9.5pt",
-            "leading": "0.68em",
-            "par_spacing": "0.50em",
-            "list_spacing": "0.45em",
-            "entry_above": "9.0pt",
-            "entry_below": "4.6pt",
+            "leading": "0.80em",
+            "par_spacing": "0.58em",
+            "list_spacing": "0.54em",
+            "entry_above": "10.0pt",
+            "entry_below": "4.8pt",
             "sub_above": "2.0pt",
-            "sub_below": "4.6pt",
-            "sec_above": "12.5pt",
-            "sec_below": "5.5pt",
-            "grid_gap": "11.0pt",
-            "title_pt": "11.2pt",
+            "sub_below": "5.0pt",
+            "sec_above": "13.5pt",
+            "sec_below": "6.0pt",
+            "grid_gap": "12.0pt",
+            "title_pt": "11.3pt",
         },
         "gentle": {
             "mtb": 12.0,
             "mlr": 14.0,
             "body_pt": "9.1pt",
-            "leading": "0.58em",
-            "par_spacing": "0.40em",
-            "list_spacing": "0.32em",
-            "entry_above": "6.2pt",
-            "entry_below": "2.8pt",
-            "sub_above": "0.4pt",
-            "sub_below": "3.0pt",
-            "sec_above": "9.2pt",
-            "sec_below": "4.0pt",
-            "grid_gap": "8.0pt",
-            "title_pt": "10.6pt",
+            "leading": "0.66em",
+            "par_spacing": "0.44em",
+            "list_spacing": "0.38em",
+            "entry_above": "7.0pt",
+            "entry_below": "3.2pt",
+            "sub_above": "1.2pt",
+            "sub_below": "3.4pt",
+            "sec_above": "9.8pt",
+            "sec_below": "4.2pt",
+            "grid_gap": "8.8pt",
+            "title_pt": "10.7pt",
         },
         "compact": {
             "mtb": 10.0,
             "mlr": 13.0,
             "body_pt": "8.7pt",
-            "leading": "0.48em",
+            "leading": "0.50em",
             "par_spacing": "0.30em",
-            "list_spacing": "0.21em",
+            "list_spacing": "0.22em",
             "entry_above": "4.6pt",
             "entry_below": "2.0pt",
-            "sub_above": "0.2pt",
+            "sub_above": "0.4pt",
             "sub_below": "2.2pt",
             "sec_above": "6.8pt",
             "sec_below": "3.0pt",
@@ -692,13 +692,10 @@ def build_resume_typst(
         h1_rule = f"""#show heading.where(level: 1): it => {{
   set par(first-line-indent: 0pt, justify: false, leading: 0pt, spacing: 0pt)
   block(above: {density["sec_above"]}, below: {density["sec_below"]}, sticky: true, width: 100%)[
-    #grid(
-      columns: (2.8pt, auto, 1fr),
-      column-gutter: (5.5pt, 7pt),
-      align: horizon,
-      [#rect(width: 2.8pt, height: 11pt, fill: rgb("{palette["accent"]}"), radius: 0.8pt)],
-      [#text(font: {heading_fonts}, size: {density["title_pt"]}, weight: "bold", fill: rgb("{palette["accent"]}"))[#it.body]],
-      [#line(length: 100%, stroke: 0.6pt + rgb("{palette["rule"]}"))],
+    #stack(
+      spacing: 3.5pt,
+      text(font: {heading_fonts}, size: {density["title_pt"]}, weight: "bold", fill: rgb("{palette["accent"]}"))[#it.body],
+      line(length: 100%, stroke: 0.75pt + rgb("{palette["rule"]}")),
     )
   ]
 }}"""

@@ -96,8 +96,11 @@ def build_docx(
     BLACK = "000000"
     ACCENT = "1E3A5F" if eff_theme == "slate" else BLACK
     if business and eff_theme!="black": ACCENT="135548" if opts["preset"]=="decision" else "173B61"
-    if is_resume and eff_theme != "black" and opts["resume_style"] == "editorial":
-        ACCENT = "135548"
+    if is_resume and eff_theme != "black":
+        if opts["resume_style"] == "editorial":
+            ACCENT = "135548"
+        elif opts["resume_style"] == "modern":
+            ACCENT = "3182CE"
     if is_resume:
         raw_acc = meta.get("accent_color", meta.get("accent", "")).strip()
         if re.fullmatch(r"#[0-9a-fA-F]{6}", raw_acc):
