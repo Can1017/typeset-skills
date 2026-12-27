@@ -142,9 +142,24 @@ def test_resume_balance_fits_one_page(tmp_path: Path) -> None:
 
 
 def test_resume_black_theme_and_invalid_accent(tmp_path: Path) -> None:
+    photo = tmp_path / "portrait.png"
+    Image.new("RGB", (180, 240), (226, 232, 240)).save(photo)
+    draft = tmp_path / "black_modern.md"
+    draft.write_text(
+        EXAMPLE.read_text(encoding="utf-8").replace(
+            "availability:", f"photo: {photo.name}\navailability:"
+        ),
+        encoding="utf-8",
+    )
     out = tmp_path / "black_modern"
-    _run(EXAMPLE, "--preset", "resume", "--resume-style", "modern", "--theme", "black", "--format", "pdf", "-o", out)
-    assert out.with_suffix(".pdf").is_file()
+    _run(draft, "--preset", "resume", "--resume-style", "modern", "--theme", "black", "--format", "pdf", "-o", out)
+    with pymupdf.open(out.with_suffix(".pdf")) as doc:
+        assert len(doc) == 1
+        assert len(doc[0].get_images()) >= 1
+        txt = doc[0].get_text()
+        assert "求职意向" in txt and "电子邮箱" in txt
+        uris = [lnk.get("uri", "") for lnk in doc[0].get_links() if lnk.get("uri")]
+        assert any(u.startswith("mailto:") for u in uris)
 
     bad = tmp_path / "bad_accent.md"
     bad.write_text("---\npreset: resume\naccent_color: not-a-color\nname: 测试\n---\n\n# 教育\n\n正文\n", encoding="utf-8")

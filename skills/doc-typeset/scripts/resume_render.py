@@ -67,9 +67,9 @@ def resume_palette(
     elif theme == "black":
         pal["accent"] = "#111827"
         pal["link"] = "#111827"
+        pal["rule"] = "#111827"
+        pal["subtle_rule"] = "#D1D5DB"
         pal["tag_bg"] = "#F3F4F6"
-        if style == "classic":
-            pal["rule"] = "#111827"
     return pal
 
 
@@ -145,6 +145,81 @@ def _format_contact_items(meta: Dict[str, str], doc_org: str, doc_author: str, d
     return items
 
 
+def _format_contact_pairs(
+    meta: Dict[str, str],
+    doc_sub: str,
+    doc_org: str,
+    doc_author: str,
+    doc_date: str,
+) -> List[Tuple[str, str]]:
+    """Build ordered `(label, typst_value)` pairs for the 2-column basic-info grid."""
+    pairs: List[Tuple[str, str]] = []
+
+    def add_link(label: str, url: str, text: str) -> None:
+        safe_url = escape_typst_str(url)
+        pairs.append((label, f'#link("{safe_url}")[{typ_literal(text)}]'))
+
+    def add_text(label: str, text: str) -> None:
+        pairs.append((label, typ_literal(text)))
+
+    role = meta.get("role", meta.get("target", "")).strip() or doc_sub
+    if role:
+        add_text("求职意向", role)
+
+    phone = meta.get("phone", meta.get("tel", "")).strip()
+    if phone:
+        add_text("电　　话", phone)
+
+    email = meta.get("email", meta.get("mail", "")).strip()
+    if email:
+        add_link("电子邮箱", _normalize_url(email, "mailto:"), email)
+
+    github = meta.get("github", "").strip()
+    if github:
+        url = _normalize_url(github if "/" in github or "." in github else f"github.com/{github}")
+        add_link("GitHub", url, _display_url(url))
+
+    website = (
+        meta.get("website", "").strip()
+        or meta.get("blog", "").strip()
+        or meta.get("homepage", "").strip()
+    )
+    if website:
+        url = _normalize_url(website)
+        add_link("个人主页", url, _display_url(url))
+
+    linkedin = meta.get("linkedin", "").strip()
+    if linkedin:
+        url = _normalize_url(linkedin if "/" in linkedin or "." in linkedin else f"linkedin.com/in/{linkedin}")
+        add_link("LinkedIn", url, _display_url(url))
+
+    birthday = meta.get("birthday", meta.get("birth", "")).strip()
+    if birthday:
+        add_text("出生年月", birthday)
+
+    wechat = meta.get("wechat", "").strip()
+    if wechat:
+        add_text("微　　信", wechat)
+
+    location = meta.get("location", meta.get("city", "")).strip()
+    if location:
+        add_text("期望地点", location)
+
+    availability = (
+        meta.get("availability", "").strip()
+        or meta.get("status", "").strip()
+    )
+    if availability:
+        add_text("到岗时间", availability)
+
+    if not pairs:
+        for idx, fallback in enumerate((doc_org, doc_author, doc_date)):
+            if fallback and fallback.strip():
+                add_text(["院系机构", "作　　者", "日　　期"][idx], fallback.strip())
+
+    return pairs
+
+
 def _resolve_photo(meta: Dict[str, str], input_dir: Path) -> Optional[Tuple[str, Path]]:
     raw = meta.get("photo", meta.get("avatar", "")).strip()
     if not raw:
@@ -184,12 +259,12 @@ def build_resume_header(
     photo_info = _resolve_photo(meta, input_dir)
 
     name_tracking = "0.08em" if _PURE_CJK_RE.match(name) else "0pt"
-    photo_w, photo_h = ("20mm", "26.5mm") if compact_level == "compact" else ("22mm", "29mm")
+    photo_w, photo_h = ("21mm", "28mm") if compact_level == "compact" else ("23mm", "31mm")
     photo_box = ""
     if photo_info:
         asset_name = photo_info[0]
         photo_box = (
-            f'#box(width: {photo_w}, height: {photo_h}, radius: 2pt, clip: true, '
+            f'#box(width: {photo_w}, height: {photo_h}, radius: 1.5pt, clip: true, '
             f'stroke: 0.45pt + rgb("{palette["subtle_rule"]}"))['
             f'#image("{escape_typst_str(asset_name)}", width: 100%, height: 100%, fit: "cover")]'
         )
@@ -315,43 +390,53 @@ def build_resume_header(
 #v({after_gap})"""
         return header, photo_info
 
-    # Default: "modern" — Left-aligned executive tech header with subtle bottom rule
-    sep = f' #text(fill: rgb("{palette["rule"]}"))[ · ] '
-    contact_line = sep.join(contacts)
-    role_inline = (
-        f'#h(8pt)#text(font: {heading_fonts}, size: 10.2pt, weight: "medium", '
-        f'fill: rgb("{palette["muted"]}"))[{typ_literal(role)}]'
-        if role
-        else ""
-    )
-    modern_name_sz = {"normal": "21pt", "gentle": "20pt", "compact": "18.5pt"}[compact_level]
-    modern_items = [
-        f'[#text(font: {heading_fonts}, size: {modern_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["accent"]}"))[{typ_literal(name)}]{role_inline}]'
-    ]
-    if contacts:
-        modern_items.append(
-            f'text(font: {body_fonts}, size: 8.6pt, fill: rgb("{palette["ink"]}"))[{contact_line}]'
+    # Default: "modern" — Left-aligned 2-column basic-info grid + optional top-right photo (kodyyu style)
+    pairs = _format_contact_pairs(meta, doc_sub, doc_org, doc_author, doc_date)
+    modern_name_sz = {"normal": "21pt", "gentle": "19.5pt", "compact": "18.5pt"}[compact_level]
+    modern_gap = {"normal": "7.5pt", "gentle": "6pt", "compact": "4.5pt"}[compact_level]
+    info_cells: List[str] = []
+    for label, val in pairs:
+        info_cells.append(
+            f'[#text(font: {heading_fonts}, size: 8.5pt, weight: "medium", fill: rgb("{palette["muted"]}"))[{typ_literal(label + "：")}]]'
         )
-    modern_stack = ",\n    ".join(modern_items)
+        info_cells.append(
+            f'[#text(font: {body_fonts}, size: 8.5pt, fill: rgb("{palette["ink"]}"))[{val}]]'
+        )
+    if len(pairs) % 2 == 1:
+        info_cells.extend(["[]", "[]"])
+    info_grid = ""
+    if info_cells:
+        cells_str = ",\n      ".join(info_cells)
+        info_grid = f"""grid(
+      columns: (auto, 1fr, auto, 1fr),
+      column-gutter: (2pt, 12pt, 2pt),
+      row-gutter: 4.5pt,
+      align: left + bottom,
+      {cells_str},
+    )"""
+    left_items = [
+        f'text(font: {heading_fonts}, size: {modern_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["accent"]}"))[{typ_literal(name)}]'
+    ]
+    if info_grid:
+        left_items.append(info_grid)
+    modern_stack = ",\n    ".join(left_items)
     if photo_box:
         header = f"""#grid(
   columns: (1fr, auto),
-  column-gutter: 12pt,
-  align: (left + bottom, right + bottom),
-  [#stack(\n    dir: ttb,\n    spacing: 5pt,\n    {modern_stack},\n  )],
+  column-gutter: 14pt,
+  align: (left + bottom, right + top),
+  [#stack(\n    dir: ttb,\n    spacing: {modern_gap},\n    {modern_stack},\n  )],
   [{photo_box}],
 )"""
     else:
         header = f"""#block(width: 100%)[
   #stack(
     dir: ttb,
-    spacing: 5pt,
+    spacing: {modern_gap},
     {modern_stack},
   )
 ]"""
     header += f"""
-#v(6.5pt)
-#line(length: 100%, stroke: 0.75pt + rgb("{palette["rule"]}"))
 #v({after_gap})"""
     return header, photo_info
 
@@ -661,19 +746,20 @@ def build_resume_typst(
     )
     body_typ = transform_resume_body(main_typ, resume_style)
 
-    # Inline code styling: borderless monospace in classic, ultra-subtle chip in modern/editorial
-    if resume_style == "classic":
-        inline_code_rule = f"""#show raw.where(block: false): it => {{
-  text(font: {code_fonts}, size: 8.4pt, fill: rgb("{palette["ink"]}"))[#it]
-}}"""
-    else:
+    # Inline code styling: clean borderless monospace by default; opt-in subtle chip via YAML `code_chips: true`
+    use_chips = meta.get("code_chips", meta.get("code-chips", "")).strip().lower() in ("1", "true", "yes", "on")
+    if use_chips:
         inline_code_rule = f"""#show raw.where(block: false): it => {{
   box(
     fill: rgb("{palette["tag_bg"]}"),
     inset: (x: 2.4pt, y: 0.5pt),
     outset: (y: 1.0pt),
     radius: 1.5pt,
-  )[#text(font: {code_fonts}, size: 8.1pt, fill: rgb("{palette["ink"]}"))[#it]]
+  )[#text(font: {code_fonts}, size: 8.2pt, fill: rgb("{palette["ink"]}"))[#it]]
+}}"""
+    else:
+        inline_code_rule = f"""#show raw.where(block: false): it => {{
+  text(font: {code_fonts}, size: 8.6pt, fill: rgb("{palette["ink"]}"))[#it]
 }}"""
 
     # Section heading rule per style

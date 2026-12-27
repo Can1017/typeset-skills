@@ -7,7 +7,7 @@
 | 样式 | 风格参考 | 视觉特征 | 适用场景 |
 |---|---|---|---|
 | `classic` | `Jake's Resume` / `chicv` / `OrangeX4` | 居中页眉、纯黑高对比全宽细横线、无底色等宽代码标签 | 传统软件工程、外企海投、极简 ATS 优先 |
-| `modern` | `RenderCV` / `ModernCV` | 左对齐页眉、浅蓝（`#3182CE`）加粗标题 + 全宽浅蓝底线（无前置竖线）、舒展行距与微浅技术标签 | 国内大厂 AI 应用 / 后端 / 全栈开发实习 |
+| `modern` | `Chinese-resume-template-work` / `RenderCV` | 左对齐姓名 + 双列对齐基本信息栏（可选右上角证件照）、浅蓝（`#3182CE`）或纯黑全宽底线（无前置竖线）、舒展行距、无底框行内代码 | 国内大厂 AI 应用 / 后端 / 全栈开发实习 |
 | `editorial` | `golixp` / 瑞士双栏网格 | 双栏分离页眉、左侧 `26mm` 章节锚点栏 + 右侧内容栏、墨绿（`#135548`）短标线 | 追求高辨识度与杂志感设计、研究/产品工程向 |
 
 ## YAML 头部字段
@@ -25,12 +25,16 @@ website: zhixing.dev
 linkedin: linkedin.com/in/zhixing-lin
 location: 北京 / 上海
 availability: 可实习 4–6 个月 · 每周到岗 5 天
-# accent_color: "#1E3A5F" # 可选：自定义 6 位十六进制强调色
-# photo: avatar.jpg       # 可选：相对原稿路径或绝对路径的证件照（22mm × 29mm 圆角裁切）
+# birthday: 2005.03       # 可选：出生年月（modern 双列信息栏显示）
+# wechat: wx_id           # 可选：微信号（modern 双列信息栏显示）
+# theme: black            # 可选：设为 black 切换纯黑白配色
+# accent_color: "#3182CE" # 可选：自定义 6 位十六进制强调色
+# code_chips: false       # 可选：设为 true 为行内反引号技术词加浅灰圆角底块
+# photo: avatar.jpg       # 可选：相对原稿路径或绝对路径的证件照（23mm × 31mm 圆角裁切）
 ---
 ```
 
-> 留空的联系字段会自动跳过。未显式指定 `font_pack` 时，`classic`/`modern` 默认使用 `modern` 字体方案（思源黑体 + Inter/Helvetica），`editorial` 默认使用 `editorial` 方案（思源宋体/Charter + 思源黑体）。未显式指定 `theme` 时，`classic` 默认 `black`，`modern`/`editorial` 默认 `slate`。
+> 留空的联系字段会自动跳过。未显式指定 `font_pack` 时，`classic`/`modern` 默认使用 `modern` 字体方案（思源黑体 + Inter/Helvetica），`editorial` 默认使用 `editorial` 方案（思源宋体/Charter + 思源黑体）。未显式指定 `theme` 时，`classic` 默认 `black`，`modern`/`editorial` 默认 `slate`（如需全黑，可设 `theme: black` 或传 `--theme black`）。
 
 ## 正文写法约定
 
@@ -40,7 +44,7 @@ availability: 可实习 4–6 个月 · 每周到岗 5 天
    - 两段式 `## 公司名 | 2025.06 – 2025.09`：左侧标题，右侧日期右对齐。
    - 一段式 `## 小标题`：保留普通二级标题样式。
 3. **条目元信息行**：紧跟在 `##` 后的独立斜体行（如 `*技术栈：Python, LangGraph, FastAPI*`）会自动渲染为正体浅灰技术栈副行，避免中文伪斜体影响清晰度。
-4. **行内代码 `` `LangGraph` ``**：在 `modern` / `editorial` 样式下渲染为极浅圆角标签；在 `classic` 下渲染为干净无底色等宽字体。
+4. **行内代码 `` `LangGraph` ``**：默认渲染为干净无底框等宽字体；如需浅灰圆角底块高亮技术词，可在 YAML 设 `code_chips: true`。
 
 ## 常用命令
 
