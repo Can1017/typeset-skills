@@ -31,6 +31,7 @@ def resume_palette(
             "ink": "#111827",
             "accent": "#111827",
             "muted": "#4B5563",
+            "sub": "#262F3D",
             "rule": "#111827",
             "subtle_rule": "#D1D5DB",
             "tag_bg": "#F3F4F6",
@@ -40,6 +41,7 @@ def resume_palette(
             "ink": "#1F2937",
             "accent": "#3182CE",
             "muted": "#475569",
+            "sub": "#2D3748",
             "rule": "#90CDF4",
             "subtle_rule": "#CBD5E1",
             "tag_bg": "#F1F5F9",
@@ -49,6 +51,7 @@ def resume_palette(
             "ink": "#1F2937",
             "accent": "#135548",
             "muted": "#4B5563",
+            "sub": "#2D3748",
             "rule": "#D1D5DB",
             "subtle_rule": "#E5E7EB",
             "tag_bg": "#F0F7F5",
@@ -67,6 +70,7 @@ def resume_palette(
     elif theme == "black":
         pal["accent"] = "#111827"
         pal["link"] = "#111827"
+        pal["sub"] = "#262F3D"
         pal["rule"] = "#111827"
         pal["subtle_rule"] = "#D1D5DB"
         pal["tag_bg"] = "#F3F4F6"
@@ -99,13 +103,22 @@ def _format_contact_items(meta: Dict[str, str], doc_org: str, doc_author: str, d
     def add_text(text: str) -> None:
         items.append(typ_literal(text))
 
+    show_labels = meta.get("contact_labels", meta.get("contact-labels", "")).strip().lower() in (
+        "1", "true", "yes", "on"
+    )
+
     phone = meta.get("phone", meta.get("tel", "")).strip()
     if phone:
-        add_text(phone)
+        add_text(f"联系电话：{phone}" if show_labels else phone)
 
     email = meta.get("email", meta.get("mail", "")).strip()
     if email:
-        add_link(_normalize_url(email, "mailto:"), email)
+        mail_link = f'#link("{escape_typst_str(_normalize_url(email, "mailto:"))}")[{typ_literal(email)}]'
+        items.append(f'{typ_literal("邮箱：")}{mail_link}' if show_labels else mail_link)
+
+    age = meta.get("age", "").strip()
+    if age:
+        add_text(age)
 
     github = meta.get("github", "").strip()
     if github:
@@ -209,7 +222,7 @@ def build_resume_header(
             )
         if contacts:
             stack_items.append(
-                f'text(font: {body_fonts}, size: 8.8pt, fill: rgb("{palette["ink"]}"))[{contact_line}]'
+                f'text(font: {body_fonts}, size: 8.8pt, cjk-latin-spacing: none, fill: rgb("{palette["ink"]}"))[{contact_line}]'
             )
         inner_stack = ",\n    ".join(stack_items)
         if photo_box:
@@ -342,6 +355,9 @@ def build_resume_header(
         primary_contacts.append(f'#link("{escape_typst_str(url)}")[{typ_literal(_display_url(url))}]')
 
     secondary_info: List[str] = []
+    age = meta.get("age", "").strip()
+    if age:
+        secondary_info.append(typ_literal(age))
     birthday = meta.get("birthday", meta.get("birth", "")).strip()
     if birthday:
         secondary_info.append(typ_literal(birthday))
@@ -886,7 +902,7 @@ def build_resume_typst(
 #let tsResumeSub(body) = {{
   block(above: {density["sub_above"]}, below: {density["sub_below"]}, inset: (top: 1.5pt, bottom: 0.8pt), width: 100%)[
     #set par(first-line-indent: 0pt, leading: 0.48em, justify: false)
-    #text(font: {body_fonts}, size: 8.3pt, fill: rgb("{palette["muted"]}"))[#body]
+    #text(font: {body_fonts}, size: 8.7pt, fill: rgb("{palette["sub"]}"))[#body]
   ]
 }}
 

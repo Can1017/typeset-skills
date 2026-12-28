@@ -423,16 +423,22 @@ def build_docx(
     if is_resume and d.paragraphs:
         r_name = meta.get("name", "").strip() or doc_title
         r_role = meta.get("role", meta.get("target", "")).strip() or meta.get("subtitle", "").strip()
+        show_labels = meta.get("contact_labels", meta.get("contact-labels", "")).strip().lower() in (
+            "1", "true", "yes", "on"
+        )
+        r_phone = meta.get("phone", meta.get("tel", "")).strip()
+        r_email = meta.get("email", meta.get("mail", "")).strip()
         r_contacts = [
-            v.strip() for v in (
-                meta.get("phone", meta.get("tel", "")),
-                meta.get("email", meta.get("mail", "")),
-                meta.get("github", ""),
-                meta.get("website", meta.get("blog", meta.get("homepage", ""))),
-                meta.get("linkedin", ""),
-                meta.get("location", meta.get("city", "")),
-                meta.get("availability", meta.get("status", "")),
-            ) if v and v.strip()
+            v for v in (
+                (f"联系电话：{r_phone}" if show_labels else r_phone) if r_phone else "",
+                (f"邮箱：{r_email}" if show_labels else r_email) if r_email else "",
+                meta.get("age", "").strip(),
+                meta.get("github", "").strip(),
+                meta.get("website", meta.get("blog", meta.get("homepage", ""))).strip(),
+                meta.get("linkedin", "").strip(),
+                meta.get("location", meta.get("city", "")).strip(),
+                meta.get("availability", meta.get("status", "")).strip(),
+            ) if v
         ]
         header_align = A.LEFT
         anchor = d.paragraphs[0]

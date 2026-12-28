@@ -25,6 +25,8 @@ website: zhixing.dev
 linkedin: linkedin.com/in/zhixing-lin
 location: 北京 / 上海
 availability: 可实习 4–6 个月 · 每周到岗 5 天
+# age: 22岁                # 可选：年龄（显示于电话、邮箱后）
+# contact_labels: true    # 可选：设为 true 为电话/邮箱加上“联系电话：”“邮箱：”前缀
 # birthday: 2005.03       # 可选：出生年月（显示于页眉第三行）
 # wechat: wx_id           # 可选：微信号（显示于页眉第三行）
 # theme: black            # 可选：设为 black 切换纯黑白配色
