@@ -1000,8 +1000,8 @@ def build_resume_typst(
 
 // Clean compact row (e.g. Awards / Certifications with optional right-aligned year)
 #let tsResumeRow(label: [], value: []) = {{
-  block(above: 3.0pt, below: 3.0pt, width: 100%)[
-    #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
+  block(above: 5.5pt, below: 5.0pt, inset: (y: 1.4pt), width: 100%)[
+    #set par(first-line-indent: 0pt, leading: 0.55em, justify: false)
     #grid(
       columns: (1fr, auto),
       column-gutter: 10pt,
