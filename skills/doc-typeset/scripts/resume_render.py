@@ -224,17 +224,19 @@ def build_resume_header(
         age_val = meta.get("age", "").strip()
         phone_val = meta.get("phone", meta.get("tel", "")).strip()
         email_val = meta.get("email", meta.get("mail", "")).strip()
-        if show_labels and age_val and (phone_val or email_val):
+        if show_labels and (phone_val or email_val):
             # Pipe-free balanced 2-line contact layout aligned with the right photo
             line1_parts: List[str] = []
             if phone_val:
                 line1_parts.append(typ_literal(f"联系电话：{phone_val}"))
-            line1_parts.append(typ_literal(age_val))
-            stack_items.append(
-                f'text(font: {body_fonts}, size: 8.8pt, cjk-latin-spacing: none, fill: rgb("{palette["ink"]}"))['
-                + '#h(14pt)'.join(line1_parts)
-                + ']'
-            )
+            if age_val:
+                line1_parts.append(typ_literal(age_val))
+            if line1_parts:
+                stack_items.append(
+                    f'text(font: {body_fonts}, size: 8.8pt, cjk-latin-spacing: none, fill: rgb("{palette["ink"]}"))['
+                    + '#h(14pt)'.join(line1_parts)
+                    + ']'
+                )
             line2_parts: List[str] = []
             if email_val:
                 mail_link = f'#link("{escape_typst_str(_normalize_url(email_val, "mailto:"))}")[{typ_literal(email_val)}]'
