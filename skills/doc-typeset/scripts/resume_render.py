@@ -214,8 +214,10 @@ def build_resume_header(
             "1", "true", "yes", "on"
         )
         classic_name_sz = {"normal": "21pt", "gentle": "19.5pt", "compact": "18.5pt"}[compact_level]
+        classic_gap = {"normal": "6.5pt", "gentle": "5.5pt", "compact": "4.5pt"}[compact_level]
+        name_pad_bottom = {"normal": "4.5pt", "gentle": "3.5pt", "compact": "2.5pt"}[compact_level]
         stack_items = [
-            f'text(font: {heading_fonts}, size: {classic_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["ink"]}"))[{typ_literal(name)}]'
+            f'pad(bottom: {name_pad_bottom}, text(font: {heading_fonts}, size: {classic_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["ink"]}"))[{typ_literal(name)}])'
         ]
         if role:
             stack_items.append(
@@ -274,7 +276,7 @@ def build_resume_header(
   columns: (1fr, auto),
   column-gutter: 14pt,
   align: (left + horizon, right + horizon),
-  [#stack(\n    dir: ttb,\n    spacing: 5.5pt,\n    {inner_stack},\n  )],
+  [#stack(\n    dir: ttb,\n    spacing: {classic_gap},\n    {inner_stack},\n  )],
   [{photo_box}],
 )
 #v({after_gap})"""
@@ -282,7 +284,7 @@ def build_resume_header(
             header = f"""#block(width: 100%)[
   #stack(
     dir: ttb,
-    spacing: 5.5pt,
+    spacing: {classic_gap},
     {inner_stack},
   )
 ]
