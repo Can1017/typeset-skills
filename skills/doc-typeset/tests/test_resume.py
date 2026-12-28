@@ -148,7 +148,8 @@ def test_resume_black_theme_and_invalid_accent(tmp_path: Path) -> None:
     draft.write_text(
         EXAMPLE.read_text(encoding="utf-8").replace(
             "email:", f"age: 22岁\ncontact_labels: true\nphoto: {photo.name}\nemail:"
-        ),
+        )
+        + "\n# 荣誉奖项\n\n### 蓝桥杯全国二等奖 | 2025\n\n### 国家励志奖学金 |\n",
         encoding="utf-8",
     )
     out = tmp_path / "classic_photo"
@@ -158,9 +159,17 @@ def test_resume_black_theme_and_invalid_accent(tmp_path: Path) -> None:
         assert len(doc[0].get_images()) >= 1
         txt = doc[0].get_text()
         compact_txt = txt.replace(" ", "")
+        assert "tsResumeRow" not in txt
         assert all(
             s in compact_txt
-            for s in ("林知行", "联系电话：138-0000-2026", "邮箱：zhixing.lin@example.edu.cn", "22岁")
+            for s in (
+                "林知行",
+                "联系电话：138-0000-2026",
+                "邮箱：zhixing.lin@example.edu.cn",
+                "22岁",
+                "蓝桥杯全国二等奖",
+                "国家励志奖学金",
+            )
         ), txt
         uris = [lnk.get("uri", "") for lnk in doc[0].get_links() if lnk.get("uri")]
         assert any(u.startswith("mailto:") for u in uris)

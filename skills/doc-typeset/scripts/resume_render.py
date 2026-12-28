@@ -114,7 +114,7 @@ def _format_contact_items(meta: Dict[str, str], doc_org: str, doc_author: str, d
     email = meta.get("email", meta.get("mail", "")).strip()
     if email:
         mail_link = f'#link("{escape_typst_str(_normalize_url(email, "mailto:"))}")[{typ_literal(email)}]'
-        items.append(f'{typ_literal("邮箱：")}{mail_link}' if show_labels else mail_link)
+        items.append(f'{typ_literal("邮箱：")}#h(-0.22em){mail_link}' if show_labels else mail_link)
 
     age = meta.get("age", "").strip()
     if age:
@@ -210,8 +210,9 @@ def build_resume_header(
     after_gap = {"normal": "8pt", "gentle": "6pt", "compact": "4.5pt"}[compact_level]
 
     if style == "classic":
-        sep = f' #text(fill: rgb("{palette["subtle_rule"]}"))[ | ] '
-        contact_line = sep.join(contacts)
+        show_labels = meta.get("contact_labels", meta.get("contact-labels", "")).strip().lower() in (
+            "1", "true", "yes", "on"
+        )
         classic_name_sz = {"normal": "21pt", "gentle": "19.5pt", "compact": "18.5pt"}[compact_level]
         stack_items = [
             f'text(font: {heading_fonts}, size: {classic_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["ink"]}"))[{typ_literal(name)}]'
@@ -220,7 +221,48 @@ def build_resume_header(
             stack_items.append(
                 f'text(font: {heading_fonts}, size: 9.8pt, weight: "medium", fill: rgb("{palette["muted"]}"))[{typ_literal(role)}]'
             )
-        if contacts:
+        age_val = meta.get("age", "").strip()
+        phone_val = meta.get("phone", meta.get("tel", "")).strip()
+        email_val = meta.get("email", meta.get("mail", "")).strip()
+        if show_labels and age_val and (phone_val or email_val):
+            # Pipe-free balanced 2-line contact layout aligned with the right photo
+            line1_parts: List[str] = []
+            if phone_val:
+                line1_parts.append(typ_literal(f"联系电话：{phone_val}"))
+            line1_parts.append(typ_literal(age_val))
+            stack_items.append(
+                f'text(font: {body_fonts}, size: 8.8pt, cjk-latin-spacing: none, fill: rgb("{palette["ink"]}"))['
+                + '#h(14pt)'.join(line1_parts)
+                + ']'
+            )
+            line2_parts: List[str] = []
+            if email_val:
+                mail_link = f'#link("{escape_typst_str(_normalize_url(email_val, "mailto:"))}")[{typ_literal(email_val)}]'
+                line2_parts.append(f'{typ_literal("邮箱：")}#h(-0.22em){mail_link}')
+            for k, fmt_url in (("github", "github.com/"), ("linkedin", "linkedin.com/in/")):
+                raw_v = meta.get(k, "").strip()
+                if raw_v:
+                    u = _normalize_url(raw_v if "/" in raw_v or "." in raw_v else f"{fmt_url}{raw_v}")
+                    line2_parts.append(f'#link("{escape_typst_str(u)}")[{typ_literal(_display_url(u))}]')
+            web_v = meta.get("website", meta.get("blog", meta.get("homepage", ""))).strip()
+            if web_v:
+                u = _normalize_url(web_v)
+                line2_parts.append(f'#link("{escape_typst_str(u)}")[{typ_literal(_display_url(u))}]')
+            for k in ("location", "city", "availability", "status"):
+                raw_v = meta.get(k, "").strip()
+                if raw_v:
+                    line2_parts.append(typ_literal(raw_v))
+                    if k in ("location", "city"):
+                        continue
+            if line2_parts:
+                stack_items.append(
+                    f'text(font: {body_fonts}, size: 8.8pt, cjk-latin-spacing: none, fill: rgb("{palette["ink"]}"))['
+                    + '#h(14pt)'.join(line2_parts)
+                    + ']'
+                )
+        elif contacts:
+            sep = f' #text(fill: rgb("{palette["subtle_rule"]}"))[ | ] '
+            contact_line = sep.join(contacts)
             stack_items.append(
                 f'text(font: {body_fonts}, size: 8.8pt, cjk-latin-spacing: none, fill: rgb("{palette["ink"]}"))[{contact_line}]'
             )
@@ -490,20 +532,48 @@ def _split_top_level_pipes(text: str) -> List[str]:
     return parts
 
 
+def _visual_width_units(text: str) -> int:
+    """Estimate visual display width (CJK = 2, ASCII = 1) after stripping Typst markup."""
+    plain = re.sub(r'#link\("[^"]*"\)\[([^\]]*)\]', r"\1", text)
+    plain = re.sub(r"#(?:strong|emph|text|raw)\[([^\]]*)\]", r"\1", plain)
+    plain = re.sub(r"[`*\[\]]", "", plain).strip()
+    return sum(2 if ord(ch) > 127 else 1 for ch in plain)
+
+
 def _transform_entries(typ_src: str) -> str:
-    """Convert Pandoc `== Title | Subtitle | Date` headings & metadata lines to `#tsResumeEntry`."""
+    """Convert Pandoc headings & metadata lines into `#tsResumeEntry`, `#tsResumeSub`, and `#tsResumeRow`."""
     lines = typ_src.splitlines()
     out: List[str] = []
     i = 0
     n = len(lines)
     in_fence = False
     after_entry = False
+    current_section = ""
+    # Track output indices of 3-part entries inside education sections for shared column alignment
+    edu_entry_indices: List[Tuple[int, int]] = []
+
+    def _flush_edu_group() -> None:
+        if len(edu_entry_indices) >= 2:
+            max_w = max(w for _, w in edu_entry_indices)
+            if max_w <= 28:
+                col_pt = max(72.0, min(145.0, round(max_w * 5.0 + 4.0, 1)))
+                for idx, _ in edu_entry_indices:
+                    out[idx] = out[idx].replace("#tsResumeEntry(", f"#tsResumeEntry(col1: {col_pt}pt, ", 1)
+        edu_entry_indices.clear()
 
     while i < n:
         line = lines[i]
         stripped = line.strip()
         if re.match(r"^`{3,}", stripped):
             in_fence = not in_fence
+            out.append(line)
+            after_entry = False
+            i += 1
+            continue
+
+        if not in_fence and re.match(r"^=\s+", line):
+            _flush_edu_group()
+            current_section = re.sub(r"^=\s+", "", line).strip()
             out.append(line)
             after_entry = False
             i += 1
@@ -520,6 +590,8 @@ def _transform_entries(typ_src: str) -> str:
                 subtitle = " · ".join(p for p in parts[1:-1] if p)
                 date = parts[-1]
                 out.append(f"#tsResumeEntry(title: [{title}], subtitle: [{subtitle}], date: [{date}])")
+                if re.search(r"教育|education", current_section, re.I):
+                    edu_entry_indices.append((len(out) - 1, _visual_width_units(title)))
                 after_entry = True
             elif len(parts) == 2:
                 title, date = parts[0], parts[1]
@@ -528,6 +600,21 @@ def _transform_entries(typ_src: str) -> str:
             else:
                 out.append(f"== {raw_heading}")
                 after_entry = False
+            i += 1
+            continue
+
+        if not in_fence and re.match(r"^===\s+", line):
+            raw_h3 = re.sub(r"^===\s+", "", line).strip()
+            if i + 1 < n and re.fullmatch(r"<[^>]+>", lines[i + 1].strip()):
+                i += 1
+            parts = _split_top_level_pipes(raw_h3)
+            if len(parts) >= 2:
+                left = " · ".join(p for p in parts[:-1] if p)
+                right = parts[-1]
+                out.append(f"#tsResumeRow(label: [{left}], value: [{right}])")
+            else:
+                out.append(f"=== {raw_h3}")
+            after_entry = False
             i += 1
             continue
 
@@ -546,6 +633,8 @@ def _transform_entries(typ_src: str) -> str:
 
         out.append(line)
         i += 1
+
+    _flush_edu_group()
     return "\n".join(out)
 
 
@@ -872,8 +961,8 @@ def build_resume_typst(
   ]
 }}
 
-// Resume Entry: Left title + optional muted subtitle, Right tabular date
-#let tsResumeEntry(title: [], subtitle: none, date: [], first: false) = {{
+// Resume Entry: Pipe-free aligned title + optional muted subtitle, Right tabular date
+#let tsResumeEntry(title: [], subtitle: none, date: [], first: false, col1: auto) = {{
   block(
     above: if first {{ 0pt }} else {{ {density["entry_above"]} }},
     below: {density["entry_below"]},
@@ -881,19 +970,44 @@ def build_resume_typst(
     width: 100%,
   )[
     #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
+    #if col1 != auto and subtitle != none [
+      #grid(
+        columns: (col1, 1fr, auto),
+        column-gutter: (10pt, 8pt),
+        align: (left + bottom, left + bottom, right + bottom),
+        [#text(font: {heading_fonts}, size: 9.7pt, weight: "bold", fill: rgb("{palette["ink"]}"))[#title]],
+        [#text(font: {body_fonts}, size: 8.9pt, fill: rgb("{palette["muted"]}"))[#subtitle]],
+        [#text(font: {body_fonts}, size: 8.5pt, fill: rgb("{palette["muted"]}"), number-width: "tabular")[#date]],
+      )
+    ] else [
+      #grid(
+        columns: (1fr, auto),
+        column-gutter: 8pt,
+        align: (left + bottom, right + bottom),
+        [
+          #text(font: {heading_fonts}, size: 9.7pt, weight: "bold", fill: rgb("{palette["ink"]}"))[#title]
+          #if subtitle != none [
+            #h(9pt)#text(font: {body_fonts}, size: 8.8pt, fill: rgb("{palette["muted"]}"))[#subtitle]
+          ]
+        ],
+        [
+          #text(font: {body_fonts}, size: 8.5pt, fill: rgb("{palette["muted"]}"), number-width: "tabular")[#date]
+        ],
+      )
+    ]
+  ]
+}}
+
+// Clean compact row (e.g. Awards / Certifications with optional right-aligned year)
+#let tsResumeRow(label: [], value: []) = {{
+  block(above: 3.0pt, below: 3.0pt, width: 100%)[
+    #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
     #grid(
       columns: (1fr, auto),
-      column-gutter: 8pt,
+      column-gutter: 10pt,
       align: (left + bottom, right + bottom),
-      [
-        #text(font: {heading_fonts}, size: 9.7pt, weight: "bold", fill: rgb("{palette["ink"]}"))[#title]
-        #if subtitle != none [
-          #h(4.5pt)#text(fill: rgb("{palette["subtle_rule"]}"))[|]#h(4.5pt)#text(font: {body_fonts}, size: 8.8pt, fill: rgb("{palette["muted"]}"))[#subtitle]
-        ]
-      ],
-      [
-        #text(font: {body_fonts}, size: 8.5pt, fill: rgb("{palette["muted"]}"), number-width: "tabular")[#date]
-      ],
+      [#text(font: {body_fonts}, size: 9.2pt, fill: rgb("{palette["ink"]}"))[#label]],
+      [#text(font: {body_fonts}, size: 8.6pt, fill: rgb("{palette["muted"]}"), number-width: "tabular")[#value]],
     )
   ]
 }}
