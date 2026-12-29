@@ -31,7 +31,7 @@ description: >-
 | 日常文书、作业核对或润色比对 | 用 `review_writing.py --brief / --against` 核查 | [daily_writing.md](references/daily_writing.md) |
 | 文献、脚注与引文 | 按院系要求选本地 CSL。通用顺序编码用 `--citation-style numeric`，著者年份制用 `author-date`。只排现有条目时保留原次序和标识 | [文献排版](references/bibliography.md) |
 | 直接排版（未提模板） | 按上面的风格确认结果选择预设或自定义参数，模板可选 | 见第 2 节 |
-| 制作中文或双语简历 | 使用 `preset: resume` 与 `resume_style`（`classic` / `modern` / `editorial`），配 `--balance --target-pages 1` 控页 | [resume.md](references/resume.md) |
+| 撰写、润色或排版中文/双语简历 | 先按内容撰写与去 AI 味规范定稿，再用 `preset: resume` 与 `resume_style`（`classic` / `modern` / `editorial`）配 `--balance --target-pages 1` 控页 | [resume.md](references/resume.md) |
 | 审阅或写入 Word 修订痕迹与批注 | 先用 `revise_docx.py --inspect` 读取已有修订与批注锚点；写入时用 `revise_docx.py --author --edits` 另存新稿并回读 | [revisions.md](references/revisions.md) |
 | 仿照 Word / PDF 范文版式 | `--template` 提取样式。自定义 Word 样式可配 `--style-map`，需封面、页眉、编号时加 `--deep-template` | [template_workflow.md](references/template_workflow.md) |
 | 研究期刊、多节范文或双语模板 | `--inspect-template --deep-template` 预检并保存 JSON。看取样量、说明颜色、摘要和分节，必要时修正 JSON。按唯一段落指定 `--section-start` | [多节与双语](references/template_workflow.md#多节与双语) |
