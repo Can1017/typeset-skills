@@ -214,8 +214,8 @@ def build_resume_header(
             "1", "true", "yes", "on"
         )
         classic_name_sz = {"normal": "21pt", "gentle": "19.5pt", "compact": "18.5pt"}[compact_level]
-        classic_gap = {"normal": "6.5pt", "gentle": "5.5pt", "compact": "4.5pt"}[compact_level]
-        name_pad_bottom = {"normal": "4.5pt", "gentle": "3.5pt", "compact": "2.5pt"}[compact_level]
+        classic_gap = {"normal": "8.5pt", "gentle": "7.5pt", "compact": "5.0pt"}[compact_level]
+        name_pad_bottom = {"normal": "8.0pt", "gentle": "7.0pt", "compact": "3.5pt"}[compact_level]
         stack_items = [
             f'pad(bottom: {name_pad_bottom}, text(font: {heading_fonts}, size: {classic_name_sz}, weight: "bold", tracking: {name_tracking}, fill: rgb("{palette["ink"]}"))[{typ_literal(name)}])'
         ]
@@ -752,30 +752,30 @@ def build_resume_typst(
             "mlr": 15.0,
             "body_pt": "9.5pt",
             "leading": "0.80em",
-            "par_spacing": "0.58em",
-            "list_spacing": "0.54em",
+            "par_spacing": "0.62em",
+            "list_spacing": "0.56em",
             "entry_above": "10.0pt",
-            "entry_below": "4.8pt",
+            "entry_below": "6.5pt",
             "sub_above": "2.0pt",
             "sub_below": "5.0pt",
             "sec_above": "13.5pt",
-            "sec_below": "6.0pt",
+            "sec_below": "6.5pt",
             "grid_gap": "12.0pt",
             "title_pt": "11.3pt",
         },
         "gentle": {
-            "mtb": 12.0,
+            "mtb": 11.5,
             "mlr": 14.5,
             "body_pt": "9.3pt",
             "leading": "0.74em",
-            "par_spacing": "0.52em",
-            "list_spacing": "0.48em",
+            "par_spacing": "0.60em",
+            "list_spacing": "0.54em",
             "entry_above": "9.0pt",
-            "entry_below": "4.2pt",
+            "entry_below": "6.2pt",
             "sub_above": "1.6pt",
-            "sub_below": "4.2pt",
+            "sub_below": "4.6pt",
             "sec_above": "12.0pt",
-            "sec_below": "5.2pt",
+            "sec_below": "6.2pt",
             "grid_gap": "10.5pt",
             "title_pt": "11.0pt",
         },
